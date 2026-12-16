@@ -11,11 +11,23 @@ import org.junit.Test
 class VpnSecurityUnitTest {
 
   @Test
-  fun `threat blocklist blocks malware phishing trackers and custom domains`() {
+  fun `threat blocklist blocks malware crypto phishing social family trackers and honors whitelist`() {
+    assertEquals(
+      DnsAction.BLOCKED_CRYPTO,
+      ThreatBlocklist.evaluateDomain(
+        rawDomain = "sub.coinhive.com.",
+        malwareShieldEnabled = true,
+        phishingGuardEnabled = true,
+        adTrackerBlockerEnabled = true,
+        customBlockedDomains = emptySet(),
+        cryptoMinerGuardEnabled = true
+      )
+    )
+
     assertEquals(
       DnsAction.BLOCKED_MALWARE,
       ThreatBlocklist.evaluateDomain(
-        rawDomain = "sub.coinhive.com.",
+        rawDomain = "eicar.org",
         malwareShieldEnabled = true,
         phishingGuardEnabled = true,
         adTrackerBlockerEnabled = true,
@@ -35,6 +47,30 @@ class VpnSecurityUnitTest {
     )
 
     assertEquals(
+      DnsAction.BLOCKED_SOCIAL,
+      ThreatBlocklist.evaluateDomain(
+        rawDomain = "pixel.facebook.com",
+        malwareShieldEnabled = true,
+        phishingGuardEnabled = true,
+        adTrackerBlockerEnabled = true,
+        customBlockedDomains = emptySet(),
+        socialTrackerBlockerEnabled = true
+      )
+    )
+
+    assertEquals(
+      DnsAction.BLOCKED_FAMILY,
+      ThreatBlocklist.evaluateDomain(
+        rawDomain = "bet365.com",
+        malwareShieldEnabled = true,
+        phishingGuardEnabled = true,
+        adTrackerBlockerEnabled = true,
+        customBlockedDomains = emptySet(),
+        familySafeFilterEnabled = true
+      )
+    )
+
+    assertEquals(
       DnsAction.BLOCKED_TRACKER,
       ThreatBlocklist.evaluateDomain(
         rawDomain = "pagead2.doubleclick.net",
@@ -42,6 +78,18 @@ class VpnSecurityUnitTest {
         phishingGuardEnabled = true,
         adTrackerBlockerEnabled = true,
         customBlockedDomains = emptySet()
+      )
+    )
+
+    assertEquals(
+      DnsAction.ALLOWED,
+      ThreatBlocklist.evaluateDomain(
+        rawDomain = "pagead2.doubleclick.net",
+        malwareShieldEnabled = true,
+        phishingGuardEnabled = true,
+        adTrackerBlockerEnabled = true,
+        customBlockedDomains = setOf("doubleclick.net"),
+        customAllowedDomains = setOf("doubleclick.net")
       )
     )
 

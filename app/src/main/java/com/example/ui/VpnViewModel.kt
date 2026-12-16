@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.billing.PlayBillingManager
 import com.example.billing.PlayBillingUiState
+import com.example.data.CyberNetworkTools
 import com.example.data.NetworkSecurityAuditor
 import com.example.data.VpnPreferencesRepository
 import com.example.data.VpnServerCatalog
@@ -17,9 +18,14 @@ import com.example.firebase.CloudVpnConfig
 import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
+import com.example.model.DomainCheckResult
 import com.example.model.InstalledAppInfo
 import com.example.model.NetworkSecurityAudit
+import com.example.model.PublicIpReport
+import com.example.model.SecurityPreset
 import com.example.model.ServerRegion
+import com.example.model.ServerSortMode
+import com.example.model.SpeedBenchmarkResult
 import com.example.model.SubscriptionTier
 import com.example.model.VpnConnectionState
 import com.example.model.VpnProtocol
@@ -57,6 +63,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   private val _selectedRegion = MutableStateFlow(ServerRegion.ALL)
   val selectedRegion: StateFlow<ServerRegion> = _selectedRegion
 
+  private val _serverSortMode = MutableStateFlow(ServerSortMode.RECOMMENDED)
+  val serverSortMode: StateFlow<ServerSortMode> = _serverSortMode
+
   private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
   val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps
 
@@ -68,6 +77,27 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _isRunningDiagnostic = MutableStateFlow(false)
   val isRunningDiagnostic: StateFlow<Boolean> = _isRunningDiagnostic
+
+  private val _publicIpReport = MutableStateFlow<PublicIpReport?>(null)
+  val publicIpReport: StateFlow<PublicIpReport?> = _publicIpReport
+
+  private val _isCheckingIp = MutableStateFlow(false)
+  val isCheckingIp: StateFlow<Boolean> = _isCheckingIp
+
+  private val _speedBenchmark = MutableStateFlow<SpeedBenchmarkResult?>(null)
+  val speedBenchmark: StateFlow<SpeedBenchmarkResult?> = _speedBenchmark
+
+  private val _isRunningSpeedTest = MutableStateFlow(false)
+  val isRunningSpeedTest: StateFlow<Boolean> = _isRunningSpeedTest
+
+  private val _domainCheckResult = MutableStateFlow<DomainCheckResult?>(null)
+  val domainCheckResult: StateFlow<DomainCheckResult?> = _domainCheckResult
+
+  private val _isInspectingDomain = MutableStateFlow(false)
+  val isInspectingDomain: StateFlow<Boolean> = _isInspectingDomain
+
+  private val _activePreset = MutableStateFlow<SecurityPreset?>(SecurityPreset.BALANCED)
+  val activePreset: StateFlow<SecurityPreset?> = _activePreset
 
   private val _uiNotice = MutableStateFlow<String?>(null)
   val uiNotice: StateFlow<String?> = _uiNotice
@@ -156,6 +186,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       malwareShieldEnabled = config?.malwareShieldEnabled ?: current.malwareShieldEnabled,
       adTrackerBlockerEnabled = config?.adTrackerBlockerEnabled ?: current.adTrackerBlockerEnabled,
       phishingGuardEnabled = config?.phishingGuardEnabled ?: current.phishingGuardEnabled,
+      cryptoMinerGuardEnabled = config?.cryptoMinerGuardEnabled ?: current.cryptoMinerGuardEnabled,
+      socialTrackerBlockerEnabled = config?.socialTrackerBlockerEnabled ?: current.socialTrackerBlockerEnabled,
+      familySafeFilterEnabled = config?.familySafeFilterEnabled ?: current.familySafeFilterEnabled,
+      dohEncryptedDnsEnabled = config?.dohEncryptedDnsEnabled ?: current.dohEncryptedDnsEnabled,
       killSwitchEnabled = config?.killSwitchEnabled ?: current.killSwitchEnabled,
       dnsLeakProtectionEnabled = config?.dnsLeakProtectionEnabled ?: current.dnsLeakProtectionEnabled,
       ipv6LeakGuardEnabled = config?.ipv6LeakGuardEnabled ?: current.ipv6LeakGuardEnabled,
@@ -164,6 +198,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       favoriteServerIds = config?.favoriteServerIds?.toSet() ?: current.favoriteServerIds,
       bypassedPackages = config?.bypassedPackages?.toSet() ?: current.bypassedPackages,
       customBlockedDomains = config?.customBlockedDomains?.toSet() ?: current.customBlockedDomains,
+      customAllowedDomains = config?.customAllowedDomains?.toSet() ?: current.customAllowedDomains,
       designTheme = profile?.resolvedTheme() ?: current.designTheme,
       subscriptionTier = profile?.resolvedTier() ?: current.subscriptionTier,
       billingCycle = profile?.resolvedBillingCycle() ?: current.billingCycle
@@ -177,6 +212,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
           malwareShieldEnabled = next.malwareShieldEnabled,
           adTrackerBlockerEnabled = next.adTrackerBlockerEnabled,
           phishingGuardEnabled = next.phishingGuardEnabled,
+          cryptoMinerGuardEnabled = next.cryptoMinerGuardEnabled,
+          socialTrackerBlockerEnabled = next.socialTrackerBlockerEnabled,
+          familySafeFilterEnabled = next.familySafeFilterEnabled,
+          dohEncryptedDnsEnabled = next.dohEncryptedDnsEnabled,
           killSwitchEnabled = next.killSwitchEnabled,
           dnsLeakProtectionEnabled = next.dnsLeakProtectionEnabled,
           ipv6LeakGuardEnabled = next.ipv6LeakGuardEnabled,
@@ -185,6 +224,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
           favoriteServerIds = next.favoriteServerIds,
           bypassedPackages = next.bypassedPackages,
           customBlockedDomains = next.customBlockedDomains,
+          customAllowedDomains = next.customAllowedDomains,
           designTheme = next.designTheme,
           subscriptionTier = next.subscriptionTier,
           billingCycle = next.billingCycle
@@ -244,6 +284,118 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun checkPublicIpAndLeaks() {
+    if (_isCheckingIp.value) return
+    viewModelScope.launch {
+      _isCheckingIp.value = true
+      val audit = NetworkSecurityAuditor.inspectCurrentNetwork(
+        appContext,
+        connectionState.value,
+        settings.value
+      )
+      _networkAudit.value = audit
+      CyberNetworkTools.fetchPublicIpReport(audit, settings.value, connectionState.value)
+        .onSuccess { report ->
+          _publicIpReport.value = report
+        }
+        .onFailure { err ->
+          _uiNotice.value = "IP check failed: ${err.localizedMessage ?: "Check connection"}"
+        }
+      _isCheckingIp.value = false
+    }
+  }
+
+  fun runSpeedBenchmark(onCompleted: (SpeedBenchmarkResult) -> Unit = {}) {
+    if (_isRunningSpeedTest.value) return
+    viewModelScope.launch {
+      _isRunningSpeedTest.value = true
+      CyberNetworkTools.runLiveSpeedBenchmark()
+        .onSuccess { result ->
+          _speedBenchmark.value = result
+          onCompleted(result)
+        }
+        .onFailure { err ->
+          _uiNotice.value = "Speed test failed: ${err.localizedMessage ?: "Network unreachable"}"
+        }
+      _isRunningSpeedTest.value = false
+    }
+  }
+
+  fun inspectDomain(domain: String) {
+    if (_isInspectingDomain.value) return
+    viewModelScope.launch {
+      _isInspectingDomain.value = true
+      _domainCheckResult.value = CyberNetworkTools.inspectDomainThreat(domain, settings.value)
+      _isInspectingDomain.value = false
+    }
+  }
+
+  fun applySecurityPreset(preset: SecurityPreset) {
+    _activePreset.value = preset
+    val current = settings.value
+    viewModelScope.launch {
+      when (preset) {
+        SecurityPreset.BALANCED -> {
+          prefsRepo.setMalwareShield(true)
+          prefsRepo.setPhishingGuard(true)
+          prefsRepo.setAdTrackerBlocker(true)
+          prefsRepo.setCryptoMinerGuard(true)
+          prefsRepo.setSocialTrackerBlocker(false)
+          prefsRepo.setFamilySafeFilter(false)
+          prefsRepo.setDohEncryptedDns(true)
+          prefsRepo.setDnsLeakProtection(true)
+          prefsRepo.setDnsResolver(DnsResolverOption.QUAD9)
+          _uiNotice.value = "Applied Balanced Shield preset"
+        }
+        SecurityPreset.STEALTH_FORTRESS -> {
+          prefsRepo.setMalwareShield(true)
+          prefsRepo.setPhishingGuard(true)
+          prefsRepo.setAdTrackerBlocker(true)
+          prefsRepo.setCryptoMinerGuard(true)
+          prefsRepo.setSocialTrackerBlocker(true)
+          prefsRepo.setDohEncryptedDns(true)
+          prefsRepo.setDnsLeakProtection(true)
+          prefsRepo.setIpv6LeakGuard(true)
+          prefsRepo.setDnsResolver(DnsResolverOption.ADGUARD)
+          if (current.subscriptionTier != SubscriptionTier.FREE) {
+            prefsRepo.setKillSwitch(true)
+          }
+          _uiNotice.value = "Applied Stealth Fortress (DoH + Social + Crypto Guard)"
+        }
+        SecurityPreset.GAMING_LOW_PING -> {
+          prefsRepo.setMalwareShield(true)
+          prefsRepo.setPhishingGuard(true)
+          prefsRepo.setAdTrackerBlocker(false)
+          prefsRepo.setCryptoMinerGuard(true)
+          prefsRepo.setDohEncryptedDns(false)
+          prefsRepo.setMtuSize(1400)
+          prefsRepo.setDnsResolver(DnsResolverOption.CLOUDFLARE)
+          selectQuickestServer()
+          _uiNotice.value = "Applied Gaming Turbo (Low-latency DNS & fastest node)"
+        }
+        SecurityPreset.PUBLIC_WIFI_LOCKDOWN -> {
+          prefsRepo.setMalwareShield(true)
+          prefsRepo.setPhishingGuard(true)
+          prefsRepo.setAdTrackerBlocker(true)
+          prefsRepo.setCryptoMinerGuard(true)
+          prefsRepo.setDohEncryptedDns(true)
+          prefsRepo.setDnsLeakProtection(true)
+          prefsRepo.setIpv6LeakGuard(true)
+          prefsRepo.setDnsResolver(DnsResolverOption.QUAD9)
+          if (current.subscriptionTier != SubscriptionTier.FREE) {
+            prefsRepo.setKillSwitch(true)
+            _uiNotice.value = "Applied Public Wi-Fi Lockdown with Strict Kill Switch"
+          } else {
+            _uiNotice.value = "Applied Public Wi-Fi Lockdown (Upgrade to Pro for Strict Kill Switch)"
+          }
+        }
+      }
+      if (connectionState.value == VpnConnectionState.CONNECTED) {
+        connectVpn()
+      }
+    }
+  }
+
   fun selectServer(server: VpnServerNode, autoReconnect: Boolean = true): Boolean {
     val currentTier = settings.value.subscriptionTier
     if (!currentTier.includes(server.requiredTier)) {
@@ -281,6 +433,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun updateSelectedRegion(region: ServerRegion) {
     _selectedRegion.value = region
+  }
+
+  fun updateServerSortMode(mode: ServerSortMode) {
+    _serverSortMode.value = mode
   }
 
   fun updateAppSearch(query: String) {
@@ -328,15 +484,38 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setMalwareShield(enabled: Boolean) {
+    _activePreset.value = null
     viewModelScope.launch { prefsRepo.setMalwareShield(enabled) }
   }
 
   fun setAdTrackerBlocker(enabled: Boolean) {
+    _activePreset.value = null
     viewModelScope.launch { prefsRepo.setAdTrackerBlocker(enabled) }
   }
 
   fun setPhishingGuard(enabled: Boolean) {
+    _activePreset.value = null
     viewModelScope.launch { prefsRepo.setPhishingGuard(enabled) }
+  }
+
+  fun setCryptoMinerGuard(enabled: Boolean) {
+    _activePreset.value = null
+    viewModelScope.launch { prefsRepo.setCryptoMinerGuard(enabled) }
+  }
+
+  fun setSocialTrackerBlocker(enabled: Boolean) {
+    _activePreset.value = null
+    viewModelScope.launch { prefsRepo.setSocialTrackerBlocker(enabled) }
+  }
+
+  fun setFamilySafeFilter(enabled: Boolean) {
+    _activePreset.value = null
+    viewModelScope.launch { prefsRepo.setFamilySafeFilter(enabled) }
+  }
+
+  fun setDohEncryptedDns(enabled: Boolean) {
+    _activePreset.value = null
+    viewModelScope.launch { prefsRepo.setDohEncryptedDns(enabled) }
   }
 
   fun setKillSwitch(enabled: Boolean): Boolean {
@@ -344,6 +523,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       _uiNotice.value = "Strict VPN Kill Switch is unlocked on Tanmay Pro & Ultra plans."
       return false
     }
+    _activePreset.value = null
     viewModelScope.launch {
       prefsRepo.setKillSwitch(enabled)
       if (connectionState.value == VpnConnectionState.CONNECTED) {
@@ -354,10 +534,12 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setDnsLeakProtection(enabled: Boolean) {
+    _activePreset.value = null
     viewModelScope.launch { prefsRepo.setDnsLeakProtection(enabled) }
   }
 
   fun setIpv6LeakGuard(enabled: Boolean) {
+    _activePreset.value = null
     viewModelScope.launch {
       prefsRepo.setIpv6LeakGuard(enabled)
       if (connectionState.value == VpnConnectionState.CONNECTED) {
@@ -408,6 +590,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun removeCustomBlockedDomain(domain: String) {
     viewModelScope.launch { prefsRepo.removeCustomBlockedDomain(domain) }
+  }
+
+  fun addCustomAllowedDomain(domain: String) {
+    viewModelScope.launch { prefsRepo.addCustomAllowedDomain(domain) }
+  }
+
+  fun removeCustomAllowedDomain(domain: String) {
+    viewModelScope.launch { prefsRepo.removeCustomAllowedDomain(domain) }
   }
 
   fun setDesignTheme(theme: AppDesignTheme) {

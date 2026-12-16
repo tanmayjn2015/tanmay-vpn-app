@@ -28,7 +28,6 @@ object NetworkSecurityAuditor {
     val caps = activeNetwork?.let { cm.getNetworkCapabilities(it) }
     val activeLp = activeNetwork?.let { cm.getLinkProperties(it) }
 
-    // Also inspect underlying Wi-Fi / Cellular network when VPN is active
     var hasWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     var hasCellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
     var hasEthernet = caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
@@ -37,6 +36,20 @@ object NetworkSecurityAuditor {
     val hasCaptivePortal =
       caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
     val isMetered = cm?.isActiveNetworkMetered == true
+
+    var linkDownMbps = (caps?.linkDownstreamBandwidthKbps ?: 0) / 1000
+    var linkUpMbps = (caps?.linkUpstreamBandwidthKbps ?: 0) / 1000
+    var detectedMtu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) activeLp?.mtu ?: 0 else 0
+    var privateDnsActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      activeLp?.isPrivateDnsActive == true
+    } else {
+      false
+    }
+    var privateDnsServer: String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      activeLp?.privateDnsServerName
+    } else {
+      null
+    }
 
     val underlyingDnsServers = mutableListOf<String>()
     var interfaceName = activeLp?.interfaceName ?: "none"
@@ -55,14 +68,27 @@ object NetworkSecurityAuditor {
         }
         if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) hasCellular = true
         if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) hasEthernet = true
+
+        val downMbps = netCaps.linkDownstreamBandwidthKbps / 1000
+        val upMbps = netCaps.linkUpstreamBandwidthKbps / 1000
+        if (downMbps > linkDownMbps) linkDownMbps = downMbps
+        if (upMbps > linkUpMbps) linkUpMbps = upMbps
+
         val lp = cm.getLinkProperties(net) ?: continue
         val lpName = lp.interfaceName?.takeIf { it.isNotBlank() }
         if (interfaceName == "none" && lpName != null) {
           interfaceName = lpName
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && detectedMtu == 0 && lp.mtu > 0) {
+          detectedMtu = lp.mtu
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !privateDnsActive && lp.isPrivateDnsActive) {
+          privateDnsActive = true
+          privateDnsServer = lp.privateDnsServerName
+        }
         lp.dnsServers.forEach { addr ->
-          addr.hostAddress?.let { ip ->
-            if (ip != "10.8.0.1" && !underlyingDnsServers.contains(ip)) {
+          addr.hostAddress?.substringBefore("%")?.let { ip ->
+            if (ip != "10.8.0.1" && ip != "fd00:10:8::1" && !underlyingDnsServers.contains(ip)) {
               underlyingDnsServers.add(ip)
             }
           }
@@ -93,18 +119,23 @@ object NetworkSecurityAuditor {
       settings.malwareShieldEnabled,
       settings.phishingGuardEnabled,
       settings.adTrackerBlockerEnabled,
+      settings.cryptoMinerGuardEnabled,
+      settings.dohEncryptedDnsEnabled,
       settings.killSwitchEnabled,
       settings.dnsLeakProtectionEnabled,
-      settings.ipv6LeakGuardEnabled
+      settings.ipv6LeakGuardEnabled,
+      settings.socialTrackerBlockerEnabled || settings.familySafeFilterEnabled
     )
     val activeCount = protections.count { it }
 
-    var score = 15
-    if (tunnelActive) score += 35
-    if (settings.malwareShieldEnabled) score += 12
+    var score = 10
+    if (tunnelActive) score += 30
+    if (settings.malwareShieldEnabled) score += 10
     if (settings.phishingGuardEnabled) score += 10
     if (settings.adTrackerBlockerEnabled) score += 8
-    if (settings.killSwitchEnabled) score += 10
+    if (settings.cryptoMinerGuardEnabled) score += 7
+    if (settings.dohEncryptedDnsEnabled) score += 7
+    if (settings.killSwitchEnabled) score += 8
     if (settings.dnsLeakProtectionEnabled) score += 5
     if (settings.ipv6LeakGuardEnabled) score += 5
     if (hasCaptivePortal) score -= 20
@@ -119,19 +150,22 @@ object NetworkSecurityAuditor {
         add("Captive portal Wi-Fi detected. Complete portal sign-in, then re-enable the VPN shield.")
       }
       if (hasWifi && !isValidated) {
-        add("Wi-Fi link is still validating. Tap 'Fix Wi-Fi & Tunnel' if DNS appears slow.")
+        add("Wi-Fi link is still validating. Tap 'Fix Wi-Fi' if DNS appears slow.")
       }
-      if (!settings.malwareShieldEnabled) {
-        add("Enable Malware & C2 Guard to block malicious domains in real time.")
+      if (!settings.dohEncryptedDnsEnabled) {
+        add("Enable DNS-over-HTTPS (DoH) to wrap DNS queries inside TLS encryption.")
+      }
+      if (!settings.malwareShieldEnabled || !settings.cryptoMinerGuardEnabled) {
+        add("Keep Malware & Crypto-Miner Guard enabled to drop C2 and webminer hosts.")
       }
       if (!settings.killSwitchEnabled) {
         add("Enable VPN Kill Switch (Pro) to prevent apps from bypassing the protected tunnel.")
       }
       if (!settings.ipv6LeakGuardEnabled) {
-        add("Turn on IPv6 Leak Guard to prevent unencrypted IPv6 DNS leaks.")
+        add("Turn on IPv6 Leak Guard to prevent dual-stack DNS leaks.")
       }
       if (isEmpty()) {
-        add("Wi-Fi & VPN tunnel validated. All core security shields are active.")
+        add("Hardened perimeter verified: Wi-Fi, DoH DNS & IPv6 leak guards are all active.")
       }
     }
 
@@ -139,7 +173,7 @@ object NetworkSecurityAuditor {
       hasCaptivePortal -> "Unverified Captive Portal Wi-Fi"
       tunnelActive && hasWifi && isValidated -> "Wi-Fi Validated • Encrypted VPN Active"
       tunnelActive && score >= 90 -> "Hardened Perimeter • Maximum Protection"
-      tunnelActive -> "VPN Tunnel Active • DNS Filtered"
+      tunnelActive -> "VPN Tunnel Active • DoH & Threat Filtered"
       hasWifi -> "Unprotected Wi-Fi • Traffic Exposed"
       else -> "Tunnel Disconnected • Standard Network"
     }
@@ -157,7 +191,12 @@ object NetworkSecurityAuditor {
       activeProtectionsCount = activeCount,
       totalProtectionsCount = protections.size,
       statusMessage = statusMessage,
-      recommendations = recommendations
+      recommendations = recommendations,
+      linkDownstreamMbps = linkDownMbps,
+      linkUpstreamMbps = linkUpMbps,
+      mtu = if (detectedMtu > 0) detectedMtu else settings.mtuSize,
+      isPrivateDnsActive = privateDnsActive,
+      privateDnsServer = privateDnsServer
     )
   }
 

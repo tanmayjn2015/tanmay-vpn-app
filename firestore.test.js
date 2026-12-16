@@ -38,6 +38,10 @@ function validVpnConfigPayload(uid, timestamp = new Date(Date.now() - 2000)) {
     malwareShieldEnabled: true,
     adTrackerBlockerEnabled: true,
     phishingGuardEnabled: true,
+    cryptoMinerGuardEnabled: true,
+    socialTrackerBlockerEnabled: false,
+    familySafeFilterEnabled: false,
+    dohEncryptedDnsEnabled: true,
     killSwitchEnabled: false,
     dnsLeakProtectionEnabled: true,
     ipv6LeakGuardEnabled: true,
@@ -46,6 +50,7 @@ function validVpnConfigPayload(uid, timestamp = new Date(Date.now() - 2000)) {
     favoriteServerIds: ["in-mum-01", "us-sjc-01"],
     bypassedPackages: ["com.example.bank"],
     customBlockedDomains: ["tracker.bad.example"],
+    customAllowedDomains: ["trusted.example.com"],
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -57,14 +62,28 @@ function validSecurityAuditPayload(uid, timestamp = new Date(Date.now() - 2000))
     transportLabel: "Wi-Fi",
     interfaceName: "wlan0",
     securityScore: 95,
-    activeProtectionsCount: 6,
-    totalProtectionsCount: 6,
+    activeProtectionsCount: 8,
+    totalProtectionsCount: 10,
     wifiConnected: true,
     vpnActive: true,
     internetValidated: true,
     captivePortal: false,
     underlyingDnsLabel: "9.9.9.9",
-    statusMessage: "Encrypted tunnel & Quad9 DNS Shield active.",
+    statusMessage: "Encrypted tunnel & Quad9 DoH Shield active.",
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+function validSpeedBenchmarkPayload(uid, timestamp = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    downloadMbps: 148.6,
+    latencyMs: 19,
+    jitterMs: 3,
+    serverLabel: "India • Mumbai",
+    protocol: "DNS_SHIELD",
+    endpointLabel: "Cloudflare Edge (443)",
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -104,6 +123,9 @@ test("Unauthenticated requests are denied across all collections", async () => {
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).collection("securityAudits").get()
   );
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("speedTests").get()
+  );
 });
 
 test("User profile: owner create, partial update, optional email omission, and cross-user isolation", async () => {
@@ -111,16 +133,13 @@ test("User profile: owner create, partial update, optional email omission, and c
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = new Date(Date.now() - 10000);
 
-  // Create without optional email (filtered null) succeeds
   const noEmailProfile = validUserPayload(ALICE_UID, created);
   delete noEmailProfile.email;
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(noEmailProfile));
 
-  // Owner get succeeds; listing /users is denied
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
   await assertFails(aliceDb.collection("users").get());
 
-  // Cross-user read & write denied
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).update({
@@ -129,7 +148,6 @@ test("User profile: owner create, partial update, optional email omission, and c
     })
   );
 
-  // Partial update on subscriptionTier & billingCycle succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       subscriptionTier: "pro",
@@ -138,7 +156,6 @@ test("User profile: owner create, partial update, optional email omission, and c
     })
   );
 
-  // Partial update on designTheme succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       designTheme: "cyber_cobalt",
@@ -154,7 +171,6 @@ test("User profile: rejects shadow fields, immutable mutation, invalid enum, and
     aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID, created))
   );
 
-  // Shadow/ghost field injection rejected
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       isAdmin: true,
@@ -162,7 +178,6 @@ test("User profile: rejects shadow fields, immutable mutation, invalid enum, and
     })
   );
 
-  // Immutable createdAt mutation rejected
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       createdAt: new Date(Date.now() - 500),
@@ -170,7 +185,6 @@ test("User profile: rejects shadow fields, immutable mutation, invalid enum, and
     })
   );
 
-  // Immutable userId mutation rejected
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       userId: BOB_UID,
@@ -178,7 +192,6 @@ test("User profile: rejects shadow fields, immutable mutation, invalid enum, and
     })
   );
 
-  // Invalid subscription tier rejected
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       subscriptionTier: "enterprise_free",
@@ -186,7 +199,6 @@ test("User profile: rejects shadow fields, immutable mutation, invalid enum, and
     })
   );
 
-  // Tampered future timestamp rejected
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       designTheme: "tactical_amber",
@@ -204,7 +216,6 @@ test("VPN Config subcollection: owner CRUD, partial updates, bounds, and cross-u
   await assertSucceeds(configRef.get());
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("config").get());
 
-  // Cross-user get/list/update denied
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("config").doc("vpn_settings").get()
   );
@@ -216,7 +227,6 @@ test("VPN Config subcollection: owner CRUD, partial updates, bounds, and cross-u
     })
   );
 
-  // Valid partial updates matching repository methods
   await assertSucceeds(
     configRef.update({
       selectedServerId: "ch-zrh-01",
@@ -234,14 +244,23 @@ test("VPN Config subcollection: owner CRUD, partial updates, bounds, and cross-u
   );
   await assertSucceeds(
     configRef.update({
+      cryptoMinerGuardEnabled: false,
+      socialTrackerBlockerEnabled: true,
+      familySafeFilterEnabled: true,
+      dohEncryptedDnsEnabled: true,
+      updatedAt: new Date(Date.now() - 350),
+    })
+  );
+  await assertSucceeds(
+    configRef.update({
       favoriteServerIds: ["in-mum-01", "ch-zrh-01"],
       bypassedPackages: [],
       customBlockedDomains: ["ads.example.com"],
+      customAllowedDomains: ["safe.example.com"],
       updatedAt: new Date(Date.now() - 300),
     })
   );
 
-  // Out-of-bounds MTU rejected
   await assertFails(
     configRef.update({
       mtuSize: 9000,
@@ -249,7 +268,6 @@ test("VPN Config subcollection: owner CRUD, partial updates, bounds, and cross-u
     })
   );
 
-  // Invalid protocol enum rejected
   await assertFails(
     configRef.update({
       protocol: "PPTP",
@@ -257,7 +275,6 @@ test("VPN Config subcollection: owner CRUD, partial updates, bounds, and cross-u
     })
   );
 
-  // @DocumentId `id` field must NOT be present on config document
   const withId = validVpnConfigPayload(ALICE_UID);
   withId.id = "vpn_settings_2";
   await assertFails(
@@ -269,12 +286,10 @@ test("Security Audits subcollection: owner create/list/delete and empty list all
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
-  // Empty collection list succeeds for owner
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("securityAudits").get()
   );
 
-  // Create audit snapshot
   const auditRef = aliceDb
     .collection("users")
     .doc(ALICE_UID)
@@ -282,7 +297,6 @@ test("Security Audits subcollection: owner create/list/delete and empty list all
     .doc("audit_001");
   await assertSucceeds(auditRef.set(validSecurityAuditPayload(ALICE_UID)));
 
-  // List & orderBy query succeeds for owner
   await assertSucceeds(
     aliceDb
       .collection("users")
@@ -293,7 +307,6 @@ test("Security Audits subcollection: owner create/list/delete and empty list all
       .get()
   );
 
-  // Cross-user list & get denied
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("securityAudits").get()
   );
@@ -301,13 +314,56 @@ test("Security Audits subcollection: owner create/list/delete and empty list all
     bobDb.collection("users").doc(ALICE_UID).collection("securityAudits").doc("audit_001").get()
   );
 
-  // Invalid score > 100 denied
   const badScoreAudit = validSecurityAuditPayload(ALICE_UID);
   badScoreAudit.securityScore = 150;
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).collection("securityAudits").doc("audit_bad").set(badScoreAudit)
   );
 
-  // Owner delete succeeds
   await assertSucceeds(auditRef.delete());
+});
+
+test("Speed Tests subcollection: owner create/list/delete, immutability, bounds, and cross-user denial", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("speedTests").get()
+  );
+
+  const testRef = aliceDb.collection("users").doc(ALICE_UID).collection("speedTests").doc("speed_001");
+  await assertSucceeds(testRef.set(validSpeedBenchmarkPayload(ALICE_UID)));
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("speedTests")
+      .orderBy("createdAt", "desc")
+      .limit(10)
+      .get()
+  );
+
+  // Immutable update denied
+  await assertFails(
+    testRef.update({
+      downloadMbps: 999.0,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Cross-user read & write denied
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("speedTests").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("speedTests").doc("speed_001").delete()
+  );
+
+  // Out-of-bounds latency rejected
+  const badSpeed = validSpeedBenchmarkPayload(ALICE_UID);
+  badSpeed.latencyMs = 0;
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("speedTests").doc("speed_bad").set(badSpeed)
+  );
+
+  await assertSucceeds(testRef.delete());
 });

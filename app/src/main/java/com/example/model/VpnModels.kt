@@ -36,9 +36,9 @@ enum class SubscriptionTier(
     tagline = "Essential encrypted DNS & Wi-Fi security for everyday browsing",
     features = listOf(
       "4 Global VPN Nodes (India, US, Netherlands)",
-      "Local DNS Shield & OpenVPN UDP",
-      "Malware, Phishing & Ad/Tracker Blocker",
-      "Wi-Fi Security Audit & DNS Auto-Fallback",
+      "Local DNS Shield, DoH & OpenVPN UDP",
+      "Malware, Phishing, Crypto-Miner & Tracker Blocker",
+      "Wi-Fi Security Audit, IP Leak Check & Speed Test",
       "Per-App Split Tunneling (up to 5 apps)"
     )
   ),
@@ -54,7 +54,7 @@ enum class SubscriptionTier(
       "12+ Global High-Speed VPN Locations",
       "WireGuard-Sec & IKEv2 / IPSec Protocols",
       "Strict VPN Kill Switch & IPv6 Leak Guard",
-      "Unlimited Split Tunneling & Custom Blocklist",
+      "Unlimited Split Tunneling, Blocklist & Whitelist",
       "Low-Ping Gaming & Streaming Optimized Nodes"
     )
   ),
@@ -70,7 +70,7 @@ enum class SubscriptionTier(
       "All 15+ Nodes + Double-Hop Security Core",
       "Zurich Vault, Stockholm & Reykjavik Relays",
       "All 5 Tactical & Neon Themes & Deep Packet Audit",
-      "Priority Upstream Threat Intelligence DNS",
+      "Priority DoH Encrypted Threat Intelligence DNS",
       "Protected Multi-Device License (up to 10 devices)"
     )
   );
@@ -93,7 +93,7 @@ enum class VpnProtocol(
   DNS_SHIELD(
     displayName = "Local DNS Shield",
     cipherSuite = "Encrypted Resolver • Zero-Drop",
-    summary = "Low-battery DNS threat firewall with Wi-Fi auto-fallback",
+    summary = "Low-battery DNS & DoH threat firewall with Wi-Fi auto-fallback",
     defaultPort = 53,
     requiredTier = SubscriptionTier.FREE
   ),
@@ -125,6 +125,7 @@ enum class DnsResolverOption(
   val displayName: String,
   val primaryIp: String,
   val secondaryIp: String,
+  val dohEndpoint: String,
   val description: String
 ) {
   CLOUDFLARE(
@@ -132,13 +133,15 @@ enum class DnsResolverOption(
     displayName = "Cloudflare Secure",
     primaryIp = "1.1.1.1",
     secondaryIp = "1.0.0.1",
-    description = "Zero-log privacy-first global DNS resolver"
+    dohEndpoint = "https://cloudflare-dns.com/dns-query",
+    description = "Zero-log privacy-first global DNS & DoH resolver"
   ),
   QUAD9(
     id = "quad9",
     displayName = "Quad9 Threat Block",
     primaryIp = "9.9.9.9",
     secondaryIp = "149.112.112.112",
+    dohEndpoint = "https://dns.quad9.net/dns-query",
     description = "Upstream threat intelligence & malware blocking"
   ),
   ADGUARD(
@@ -146,6 +149,7 @@ enum class DnsResolverOption(
     displayName = "AdGuard Privacy DNS",
     primaryIp = "94.140.14.14",
     secondaryIp = "94.140.15.15",
+    dohEndpoint = "https://dns.adguard-dns.com/dns-query",
     description = "Network-level ad, tracker & analytics filtering"
   ),
   OPENDNS(
@@ -153,6 +157,7 @@ enum class DnsResolverOption(
     displayName = "Cisco OpenDNS Shield",
     primaryIp = "208.67.222.222",
     secondaryIp = "208.67.220.220",
+    dohEndpoint = "https://doh.opendns.com/dns-query",
     description = "Phishing protection & enterprise DNS security"
   )
 }
@@ -164,6 +169,24 @@ enum class ServerRegion(val label: String) {
   EUROPE("Europe"),
   ASIA_PACIFIC("Asia-Pacific"),
   SPECIALTY("Security Core")
+}
+
+enum class ServerSortMode(val label: String) {
+  RECOMMENDED("Recommended"),
+  LOWEST_PING("Lowest Ping"),
+  LOWEST_LOAD("Lowest Load"),
+  ALPHABETICAL("Country A-Z")
+}
+
+enum class SecurityPreset(
+  val id: String,
+  val title: String,
+  val subtitle: String
+) {
+  BALANCED("balanced", "Balanced Shield", "Everyday malware, phishing & tracker blocking"),
+  STEALTH_FORTRESS("stealth", "Stealth Fortress", "DoH + Anti-Malware + Crypto + Social Guard"),
+  GAMING_LOW_PING("gaming", "Gaming Turbo", "Lowest-latency node + 1400B MTU + Cloudflare"),
+  PUBLIC_WIFI_LOCKDOWN("wifi_lockdown", "Public Wi-Fi", "Strict Kill Switch + IPv6/DNS Leak + DoH")
 }
 
 data class VpnServerNode(
@@ -190,7 +213,10 @@ enum class DnsAction {
   ALLOWED,
   BLOCKED_MALWARE,
   BLOCKED_PHISHING,
-  BLOCKED_TRACKER
+  BLOCKED_TRACKER,
+  BLOCKED_CRYPTO,
+  BLOCKED_SOCIAL,
+  BLOCKED_FAMILY
 }
 
 data class DnsLogEntry(
@@ -222,6 +248,10 @@ data class VpnSettingsState(
   val malwareShieldEnabled: Boolean = true,
   val adTrackerBlockerEnabled: Boolean = true,
   val phishingGuardEnabled: Boolean = true,
+  val cryptoMinerGuardEnabled: Boolean = true,
+  val socialTrackerBlockerEnabled: Boolean = false,
+  val familySafeFilterEnabled: Boolean = false,
+  val dohEncryptedDnsEnabled: Boolean = true,
   val killSwitchEnabled: Boolean = false,
   val dnsLeakProtectionEnabled: Boolean = true,
   val ipv6LeakGuardEnabled: Boolean = true,
@@ -230,6 +260,7 @@ data class VpnSettingsState(
   val favoriteServerIds: Set<String> = setOf("in-mum-01", "us-sjc-01", "nl-ams-01"),
   val bypassedPackages: Set<String> = emptySet(),
   val customBlockedDomains: Set<String> = emptySet(),
+  val customAllowedDomains: Set<String> = emptySet(),
   val designTheme: AppDesignTheme = AppDesignTheme.PREMIUM_NEON,
   val subscriptionTier: SubscriptionTier = SubscriptionTier.FREE,
   val billingCycle: BillingCycle = BillingCycle.MONTHLY
@@ -248,7 +279,38 @@ data class NetworkSecurityAudit(
   val activeProtectionsCount: Int,
   val totalProtectionsCount: Int,
   val statusMessage: String,
-  val recommendations: List<String>
+  val recommendations: List<String>,
+  val linkDownstreamMbps: Int = 0,
+  val linkUpstreamMbps: Int = 0,
+  val mtu: Int = 0,
+  val isPrivateDnsActive: Boolean = false,
+  val privateDnsServer: String? = null
+)
+
+data class PublicIpReport(
+  val publicIp: String,
+  val country: String,
+  val city: String,
+  val ispOrAsn: String,
+  val dnsLeakSafe: Boolean,
+  val leakSummary: String,
+  val checkedAtMs: Long
+)
+
+data class SpeedBenchmarkResult(
+  val downloadMbps: Float,
+  val latencyMs: Int,
+  val jitterMs: Int,
+  val endpointLabel: String,
+  val measuredAtMs: Long
+)
+
+data class DomainCheckResult(
+  val domain: String,
+  val action: DnsAction,
+  val resolvedIps: List<String>,
+  val lookupMs: Int,
+  val detail: String
 )
 
 data class InstalledAppInfo(

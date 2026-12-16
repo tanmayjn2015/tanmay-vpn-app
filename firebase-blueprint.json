@@ -47,7 +47,7 @@
     },
     "CloudVpnConfig": {
       "title": "CloudVpnConfig",
-      "description": "User-owned VPN tunnel configuration, DNS resolver, threat shields, split-tunnel list, favorite servers, and custom blocklist.",
+      "description": "User-owned VPN tunnel configuration, DNS/DoH resolver, 10-layer threat shields, split-tunnel list, favorite servers, custom blocklist, and custom allowlist.",
       "type": "object",
       "properties": {
         "userId": {
@@ -79,6 +79,22 @@
         "phishingGuardEnabled": {
           "type": "boolean",
           "description": "Whether phishing domain blocking is enabled."
+        },
+        "cryptoMinerGuardEnabled": {
+          "type": "boolean",
+          "description": "Whether browser/app cryptojacking miner blocking is enabled."
+        },
+        "socialTrackerBlockerEnabled": {
+          "type": "boolean",
+          "description": "Whether social media tracking pixels are blocked."
+        },
+        "familySafeFilterEnabled": {
+          "type": "boolean",
+          "description": "Whether family-safe DNS domain filtering is enabled."
+        },
+        "dohEncryptedDnsEnabled": {
+          "type": "boolean",
+          "description": "Whether RFC 8484 DNS-over-HTTPS (DoH) forwarding is enabled."
         },
         "killSwitchEnabled": {
           "type": "boolean",
@@ -112,6 +128,10 @@
           "type": "array",
           "description": "Bounded list of custom blocked hostnames (max 200)."
         },
+        "customAllowedDomains": {
+          "type": "array",
+          "description": "Bounded list of custom whitelisted hostnames (max 200)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -131,6 +151,10 @@
         "malwareShieldEnabled",
         "adTrackerBlockerEnabled",
         "phishingGuardEnabled",
+        "cryptoMinerGuardEnabled",
+        "socialTrackerBlockerEnabled",
+        "familySafeFilterEnabled",
+        "dohEncryptedDnsEnabled",
         "killSwitchEnabled",
         "dnsLeakProtectionEnabled",
         "ipv6LeakGuardEnabled",
@@ -139,6 +163,7 @@
         "favoriteServerIds",
         "bypassedPackages",
         "customBlockedDomains",
+        "customAllowedDomains",
         "createdAt",
         "updatedAt"
       ]
@@ -223,6 +248,63 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CloudSpeedBenchmark": {
+      "title": "CloudSpeedBenchmark",
+      "description": "Live HTTPS download throughput, TCP latency, and jitter benchmark recorded by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this benchmark."
+        },
+        "downloadMbps": {
+          "type": "number",
+          "description": "Measured HTTPS throughput in Mbps (0 to 10000)."
+        },
+        "latencyMs": {
+          "type": "integer",
+          "description": "Average TCP handshake latency in ms (1 to 30000)."
+        },
+        "jitterMs": {
+          "type": "integer",
+          "description": "Latency jitter in ms (0 to 10000)."
+        },
+        "serverLabel": {
+          "type": "string",
+          "description": "Selected VPN node label at test time."
+        },
+        "protocol": {
+          "type": "string",
+          "enum": ["DNS_SHIELD", "OPENVPN_UDP", "WIREGUARD", "IKEV2"],
+          "description": "Active VPN protocol enum name."
+        },
+        "endpointLabel": {
+          "type": "string",
+          "description": "Edge speed probe endpoint label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when benchmark was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when benchmark was last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "downloadMbps",
+        "latencyMs",
+        "jitterMs",
+        "serverLabel",
+        "protocol",
+        "endpointLabel",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -243,6 +325,12 @@
         "$ref": "#/entities/CloudSecurityAudit"
       },
       "description": "Per-user saved Wi-Fi and tunnel security diagnostic snapshots."
+    },
+    "/users/{userId}/speedTests/{testId}": {
+      "schema": {
+        "$ref": "#/entities/CloudSpeedBenchmark"
+      },
+      "description": "Per-user live HTTPS speed and latency benchmark records."
     }
   }
 }

@@ -4,10 +4,7 @@ import com.example.model.DnsAction
 
 object ThreatBlocklist {
 
-  private val malwareDomains = setOf(
-    "malware.testing.google.test",
-    "testsafebrowsing.appspot.com",
-    "eicar.org",
+  private val cryptoMinerDomains = setOf(
     "coinhive.com",
     "coin-hive.com",
     "cryptoloot.pro",
@@ -15,6 +12,16 @@ object ThreatBlocklist {
     "jsecoin.com",
     "authedmine.com",
     "webminepool.com",
+    "crypto-webminer.com",
+    "moneroocean.stream",
+    "miner.pr0gramm.com",
+    "hashunited.com"
+  )
+
+  private val malwareDomains = setOf(
+    "malware.testing.google.test",
+    "testsafebrowsing.appspot.com",
+    "eicar.org",
     "badssl-revoked.com",
     "spyware-beacon.example",
     "c2-telemetry.invalid",
@@ -31,18 +38,39 @@ object ThreatBlocklist {
     "wallet-sync-restore.example"
   )
 
+  private val socialTrackerDomains = setOf(
+    "pixel.facebook.com",
+    "graph.facebook.com",
+    "connect.facebook.net",
+    "ads.facebook.com",
+    "an.facebook.com",
+    "analytics.tiktok.com",
+    "ads.tiktok.com",
+    "tr.snapchat.com",
+    "sc-static.net",
+    "ads-api.twitter.com",
+    "analytics.twitter.com",
+    "t.co",
+    "px.ads.linkedin.com",
+    "ct.pinterest.com"
+  )
+
+  private val familyRestrictedDomains = setOf(
+    "pornhub.com",
+    "xvideos.com",
+    "xnxx.com",
+    "xhamster.com",
+    "redtube.com",
+    "bet365.com",
+    "draftkings.com",
+    "1xbet.com"
+  )
+
   private val trackerAndAdDomains = setOf(
     "doubleclick.net",
     "googleadservices.com",
     "googlesyndication.com",
     "app-measurement.com",
-    "ads.facebook.com",
-    "an.facebook.com",
-    "pixel.facebook.com",
-    "analytics.tiktok.com",
-    "ads.tiktok.com",
-    "ads-api.twitter.com",
-    "analytics.twitter.com",
     "scorecardresearch.com",
     "quantserve.com",
     "taboola.com",
@@ -83,8 +111,14 @@ object ThreatBlocklist {
     "keylogger",
     "trojan",
     "spyware",
-    "ransomware",
-    "cryptojack"
+    "ransomware"
+  )
+
+  private val cryptoKeywords = listOf(
+    "cryptojack",
+    "coinhive",
+    "webminer",
+    "xmrig"
   )
 
   fun evaluateDomain(
@@ -92,13 +126,29 @@ object ThreatBlocklist {
     malwareShieldEnabled: Boolean,
     phishingGuardEnabled: Boolean,
     adTrackerBlockerEnabled: Boolean,
-    customBlockedDomains: Set<String>
+    customBlockedDomains: Set<String>,
+    cryptoMinerGuardEnabled: Boolean = true,
+    socialTrackerBlockerEnabled: Boolean = false,
+    familySafeFilterEnabled: Boolean = false,
+    customAllowedDomains: Set<String> = emptySet()
   ): DnsAction {
     val domain = rawDomain.trim().trimEnd('.').lowercase()
     if (domain.isEmpty()) return DnsAction.ALLOWED
 
+    if (customAllowedDomains.any { matchesDomainOrSubdomain(domain, it.lowercase()) }) {
+      return DnsAction.ALLOWED
+    }
+
     if (customBlockedDomains.any { matchesDomainOrSubdomain(domain, it.lowercase()) }) {
       return DnsAction.BLOCKED_MALWARE
+    }
+
+    if (cryptoMinerGuardEnabled) {
+      if (cryptoMinerDomains.any { matchesDomainOrSubdomain(domain, it) } ||
+        cryptoKeywords.any { domain.contains(it) }
+      ) {
+        return DnsAction.BLOCKED_CRYPTO
+      }
     }
 
     if (malwareShieldEnabled) {
@@ -112,6 +162,18 @@ object ThreatBlocklist {
     if (phishingGuardEnabled) {
       if (phishingDomains.any { matchesDomainOrSubdomain(domain, it) }) {
         return DnsAction.BLOCKED_PHISHING
+      }
+    }
+
+    if (socialTrackerBlockerEnabled) {
+      if (socialTrackerDomains.any { matchesDomainOrSubdomain(domain, it) }) {
+        return DnsAction.BLOCKED_SOCIAL
+      }
+    }
+
+    if (familySafeFilterEnabled) {
+      if (familyRestrictedDomains.any { matchesDomainOrSubdomain(domain, it) }) {
+        return DnsAction.BLOCKED_FAMILY
       }
     }
 

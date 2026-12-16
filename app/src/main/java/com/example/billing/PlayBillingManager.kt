@@ -58,6 +58,7 @@ class PlayBillingManager(
 
   private var productDetailsMap: Map<String, ProductDetails> = emptyMap()
   private var activePurchaseToken: String? = null
+  private var hasConfirmedPlayEntitlement: Boolean = false
 
   private val billingClient: BillingClient = BillingClient.newBuilder(appContext)
     .setListener(this)
@@ -256,14 +257,20 @@ class PlayBillingManager(
     }
 
     activePurchaseToken = newestToken
-    val resolvedTier = highestTier ?: SubscriptionTier.FREE
     _uiState.update {
       it.copy(
         activePlayTier = highestTier,
         hasPendingPurchase = hasPending
       )
     }
-    onEntitledTierChanged(resolvedTier)
+
+    if (highestTier != null) {
+      hasConfirmedPlayEntitlement = true
+      onEntitledTierChanged(highestTier)
+    } else if (hasConfirmedPlayEntitlement) {
+      hasConfirmedPlayEntitlement = false
+      onEntitledTierChanged(SubscriptionTier.FREE)
+    }
   }
 
   fun launchSubscriptionPurchase(

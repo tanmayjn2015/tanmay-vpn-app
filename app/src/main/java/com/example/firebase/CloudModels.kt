@@ -5,6 +5,7 @@ import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
 import com.example.model.NetworkSecurityAudit
+import com.example.model.SpeedBenchmarkResult
 import com.example.model.SubscriptionTier
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
@@ -70,6 +71,10 @@ data class CloudVpnConfig(
   val malwareShieldEnabled: Boolean = true,
   val adTrackerBlockerEnabled: Boolean = true,
   val phishingGuardEnabled: Boolean = true,
+  val cryptoMinerGuardEnabled: Boolean = true,
+  val socialTrackerBlockerEnabled: Boolean = false,
+  val familySafeFilterEnabled: Boolean = false,
+  val dohEncryptedDnsEnabled: Boolean = true,
   val killSwitchEnabled: Boolean = false,
   val dnsLeakProtectionEnabled: Boolean = true,
   val ipv6LeakGuardEnabled: Boolean = true,
@@ -78,6 +83,7 @@ data class CloudVpnConfig(
   val favoriteServerIds: List<String> = listOf("in-mum-01", "us-sjc-01", "nl-ams-01"),
   val bypassedPackages: List<String> = emptyList(),
   val customBlockedDomains: List<String> = emptyList(),
+  val customAllowedDomains: List<String> = emptyList(),
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -95,6 +101,10 @@ data class CloudVpnConfig(
     "malwareShieldEnabled" to malwareShieldEnabled,
     "adTrackerBlockerEnabled" to adTrackerBlockerEnabled,
     "phishingGuardEnabled" to phishingGuardEnabled,
+    "cryptoMinerGuardEnabled" to cryptoMinerGuardEnabled,
+    "socialTrackerBlockerEnabled" to socialTrackerBlockerEnabled,
+    "familySafeFilterEnabled" to familySafeFilterEnabled,
+    "dohEncryptedDnsEnabled" to dohEncryptedDnsEnabled,
     "killSwitchEnabled" to killSwitchEnabled,
     "dnsLeakProtectionEnabled" to dnsLeakProtectionEnabled,
     "ipv6LeakGuardEnabled" to ipv6LeakGuardEnabled,
@@ -103,6 +113,7 @@ data class CloudVpnConfig(
     "favoriteServerIds" to favoriteServerIds.take(50).map { it.take(200) },
     "bypassedPackages" to bypassedPackages.take(200).map { it.take(200) },
     "customBlockedDomains" to customBlockedDomains.take(200).map { it.take(200) },
+    "customAllowedDomains" to customAllowedDomains.take(200).map { it.take(200) },
     "createdAt" to FieldValue.serverTimestamp(),
     "updatedAt" to FieldValue.serverTimestamp()
   )
@@ -116,6 +127,10 @@ data class CloudVpnConfig(
       malwareShieldEnabled = settings.malwareShieldEnabled,
       adTrackerBlockerEnabled = settings.adTrackerBlockerEnabled,
       phishingGuardEnabled = settings.phishingGuardEnabled,
+      cryptoMinerGuardEnabled = settings.cryptoMinerGuardEnabled,
+      socialTrackerBlockerEnabled = settings.socialTrackerBlockerEnabled,
+      familySafeFilterEnabled = settings.familySafeFilterEnabled,
+      dohEncryptedDnsEnabled = settings.dohEncryptedDnsEnabled,
       killSwitchEnabled = settings.killSwitchEnabled,
       dnsLeakProtectionEnabled = settings.dnsLeakProtectionEnabled,
       ipv6LeakGuardEnabled = settings.ipv6LeakGuardEnabled,
@@ -123,7 +138,8 @@ data class CloudVpnConfig(
       mtuSize = settings.mtuSize,
       favoriteServerIds = settings.favoriteServerIds.toList(),
       bypassedPackages = settings.bypassedPackages.toList(),
-      customBlockedDomains = settings.customBlockedDomains.toList()
+      customBlockedDomains = settings.customBlockedDomains.toList(),
+      customAllowedDomains = settings.customAllowedDomains.toList()
     )
   }
 }
@@ -180,5 +196,49 @@ data class CloudSecurityAudit(
         underlyingDnsLabel = audit.underlyingDnsLabel,
         statusMessage = audit.statusMessage
       )
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudSpeedBenchmark(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val downloadMbps: Double = 0.0,
+  val latencyMs: Int = 0,
+  val jitterMs: Int = 0,
+  val serverLabel: String = "India • Mumbai",
+  val protocol: String = VpnProtocol.DNS_SHIELD.name,
+  val endpointLabel: String = "Cloudflare Edge (443)",
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+  fun toCreateMap(): Map<String, Any> = mapOf(
+    "userId" to userId,
+    "downloadMbps" to downloadMbps.coerceIn(0.0, 10000.0),
+    "latencyMs" to latencyMs.coerceIn(1, 30000),
+    "jitterMs" to jitterMs.coerceIn(0, 10000),
+    "serverLabel" to serverLabel.ifBlank { "Secure Node" }.take(100),
+    "protocol" to (VpnProtocol.entries.firstOrNull { it.name == protocol } ?: VpnProtocol.DNS_SHIELD).name,
+    "endpointLabel" to endpointLabel.ifBlank { "Edge Probe" }.take(100),
+    "createdAt" to FieldValue.serverTimestamp(),
+    "updatedAt" to FieldValue.serverTimestamp()
+  )
+
+  companion object {
+    fun fromResult(
+      userId: String,
+      result: SpeedBenchmarkResult,
+      serverLabel: String,
+      protocol: VpnProtocol
+    ): CloudSpeedBenchmark = CloudSpeedBenchmark(
+      userId = userId,
+      downloadMbps = result.downloadMbps.toDouble(),
+      latencyMs = result.latencyMs,
+      jitterMs = result.jitterMs,
+      serverLabel = serverLabel,
+      protocol = protocol.name,
+      endpointLabel = result.endpointLabel
+    )
   }
 }

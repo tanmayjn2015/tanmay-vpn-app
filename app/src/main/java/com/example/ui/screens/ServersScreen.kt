@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,10 +55,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.ServerRegion
+import com.example.model.ServerSortMode
 import com.example.model.SubscriptionTier
 import com.example.model.VpnServerNode
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.theme.LocalVpnColors
+import kotlin.math.roundToInt
 
 @Composable
 fun ServersScreen(
@@ -66,9 +70,11 @@ fun ServersScreen(
   favoriteIds: Set<String>,
   searchQuery: String,
   selectedRegion: ServerRegion,
+  sortMode: ServerSortMode,
   isPinging: Boolean,
   onSearchChange: (String) -> Unit,
   onRegionSelected: (ServerRegion) -> Unit,
+  onSortModeSelected: (ServerSortMode) -> Unit,
   onPingAll: () -> Unit,
   onSelectServer: (VpnServerNode) -> Unit,
   onToggleFavorite: (String) -> Unit,
@@ -78,14 +84,22 @@ fun ServersScreen(
   val vpnColors = LocalVpnColors.current
   var showFavoritesOnly by remember { mutableStateOf(false) }
 
+  val fleetStats = remember(servers) {
+    val measured = servers.mapNotNull { it.latencyMs }
+    val avgPing = if (measured.isNotEmpty()) "${measured.average().roundToInt()} ms" else "--"
+    val fastest = servers.filter { it.latencyMs != null }.minByOrNull { it.latencyMs ?: Int.MAX_VALUE }
+    Triple(servers.size, avgPing, fastest?.let { "${it.flagEmoji} ${it.latencyMs}ms" } ?: "--")
+  }
+
   val filteredServers = remember(
     servers,
     searchQuery,
     selectedRegion,
+    sortMode,
     showFavoritesOnly,
     favoriteIds
   ) {
-    servers.filter { node ->
+    val filtered = servers.filter { node ->
       val matchesSearch = searchQuery.isBlank() ||
         node.country.contains(searchQuery, ignoreCase = true) ||
         node.city.contains(searchQuery, ignoreCase = true)
@@ -96,11 +110,18 @@ fun ServersScreen(
       }
       val matchesFav = !showFavoritesOnly || favoriteIds.contains(node.id)
       matchesSearch && matchesRegion && matchesFav
-    }.sortedWith(
-      compareByDescending<VpnServerNode> { it.id == selectedServerId }
-        .thenByDescending { favoriteIds.contains(it.id) }
-        .thenBy { it.latencyMs ?: Int.MAX_VALUE }
-    )
+    }
+
+    when (sortMode) {
+      ServerSortMode.RECOMMENDED -> filtered.sortedWith(
+        compareByDescending<VpnServerNode> { it.id == selectedServerId }
+          .thenByDescending { favoriteIds.contains(it.id) }
+          .thenBy { it.latencyMs ?: Int.MAX_VALUE }
+      )
+      ServerSortMode.LOWEST_PING -> filtered.sortedBy { it.latencyMs ?: Int.MAX_VALUE }
+      ServerSortMode.LOWEST_LOAD -> filtered.sortedBy { it.loadPercent }
+      ServerSortMode.ALPHABETICAL -> filtered.sortedBy { it.country.lowercase() }
+    }
   }
 
   Box(
@@ -209,12 +230,68 @@ fun ServersScreen(
         }
       }
 
-      Spacer(modifier = Modifier.height(8.dp))
+      // Sort Mode Strip
+      LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        item {
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.Sort,
+            contentDescription = "Sort servers",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+          )
+        }
+        items(ServerSortMode.entries) { mode ->
+          FilterChip(
+            selected = sortMode == mode,
+            onClick = { onSortModeSelected(mode) },
+            modifier = Modifier.testTag("sort_mode_${mode.name}"),
+            label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = vpnColors.protectedGreenContainer,
+              selectedLabelColor = vpnColors.protectedGreen
+            )
+          )
+        }
+      }
 
       LazyColumn(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
+        // Global Fleet Telemetry Summary Bar
+        item {
+          NeonGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            glowAccent = vpnColors.telemetryCyan,
+            secondaryAccent = vpnColors.electricBlue
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+              Column {
+                Text("ONLINE NODES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${fleetStats.first} Relays", style = MaterialTheme.typography.titleMedium, color = vpnColors.protectedGreen)
+              }
+              Column {
+                Text("FLEET AVG PING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(fleetStats.second, style = MaterialTheme.typography.titleMedium, color = vpnColors.telemetryCyan)
+              }
+              Column(horizontalAlignment = Alignment.End) {
+                Text("FASTEST EDGE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(fleetStats.third, style = MaterialTheme.typography.titleMedium, color = vpnColors.warningAmber)
+              }
+            }
+          }
+        }
+
         // Fastest Auto-Route Card
         item {
           Surface(

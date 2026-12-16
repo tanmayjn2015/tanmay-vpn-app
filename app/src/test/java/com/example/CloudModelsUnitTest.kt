@@ -1,12 +1,14 @@
 package com.example
 
 import com.example.firebase.CloudSecurityAudit
+import com.example.firebase.CloudSpeedBenchmark
 import com.example.firebase.CloudUserProfile
 import com.example.firebase.CloudVpnConfig
 import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
 import com.example.model.NetworkSecurityAudit
+import com.example.model.SpeedBenchmarkResult
 import com.example.model.SubscriptionTier
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
@@ -56,7 +58,7 @@ class CloudModelsUnitTest {
   }
 
   @Test
-  fun `cloud vpn config mirrors VpnSettingsState and clamps bounds without id`() {
+  fun `cloud vpn config mirrors expanded VpnSettingsState and clamps bounds without id`() {
     val settings = VpnSettingsState(
       selectedServerId = "ch-zrh-01",
       protocol = VpnProtocol.WIREGUARD,
@@ -64,6 +66,10 @@ class CloudModelsUnitTest {
       malwareShieldEnabled = true,
       adTrackerBlockerEnabled = false,
       phishingGuardEnabled = true,
+      cryptoMinerGuardEnabled = true,
+      socialTrackerBlockerEnabled = true,
+      familySafeFilterEnabled = false,
+      dohEncryptedDnsEnabled = true,
       killSwitchEnabled = true,
       dnsLeakProtectionEnabled = true,
       ipv6LeakGuardEnabled = true,
@@ -71,7 +77,8 @@ class CloudModelsUnitTest {
       mtuSize = 9999,
       favoriteServerIds = setOf("in-mum-01", "ch-zrh-01"),
       bypassedPackages = setOf("com.example.bank"),
-      customBlockedDomains = setOf("tracker.example.com")
+      customBlockedDomains = setOf("tracker.example.com"),
+      customAllowedDomains = setOf("trusted.example.com")
     )
 
     val config = CloudVpnConfig.fromSettings("uid_123", settings)
@@ -82,8 +89,13 @@ class CloudModelsUnitTest {
     assertEquals("ch-zrh-01", map["selectedServerId"])
     assertEquals("WIREGUARD", map["protocol"])
     assertEquals("cloudflare", map["dnsResolver"])
+    assertEquals(true, map["cryptoMinerGuardEnabled"])
+    assertEquals(true, map["socialTrackerBlockerEnabled"])
+    assertEquals(false, map["familySafeFilterEnabled"])
+    assertEquals(true, map["dohEncryptedDnsEnabled"])
     assertEquals(1500, map["mtuSize"])
     assertTrue((map["favoriteServerIds"] as List<*>).containsAll(listOf("in-mum-01", "ch-zrh-01")))
+    assertTrue((map["customAllowedDomains"] as List<*>).contains("trusted.example.com"))
     assertEquals(FieldValue.serverTimestamp(), map["createdAt"])
     assertEquals(FieldValue.serverTimestamp(), map["updatedAt"])
   }
@@ -100,8 +112,8 @@ class CloudModelsUnitTest {
       underlyingDnsLabel = "9.9.9.9",
       interfaceName = "wlan0",
       securityScore = 120,
-      activeProtectionsCount = 6,
-      totalProtectionsCount = 6,
+      activeProtectionsCount = 8,
+      totalProtectionsCount = 10,
       statusMessage = "Protected",
       recommendations = emptyList()
     )
@@ -114,5 +126,31 @@ class CloudModelsUnitTest {
     assertEquals(true, map["internetValidated"])
     assertEquals(false, map["captivePortal"])
     assertEquals("9.9.9.9", map["underlyingDnsLabel"])
+  }
+
+  @Test
+  fun `cloud speed benchmark clamps values and excludes id`() {
+    val result = SpeedBenchmarkResult(
+      downloadMbps = 185.4f,
+      latencyMs = 0,
+      jitterMs = -5,
+      endpointLabel = "Cloudflare Edge (443)",
+      measuredAtMs = 123456L
+    )
+
+    val map = CloudSpeedBenchmark.fromResult(
+      userId = "uid_123",
+      result = result,
+      serverLabel = "India • Mumbai",
+      protocol = VpnProtocol.WIREGUARD
+    ).toCreateMap()
+
+    assertFalse(map.containsKey("id"))
+    assertEquals("uid_123", map["userId"])
+    assertEquals(1, map["latencyMs"])
+    assertEquals(0, map["jitterMs"])
+    assertEquals("WIREGUARD", map["protocol"])
+    assertEquals(FieldValue.serverTimestamp(), map["createdAt"])
+    assertEquals(FieldValue.serverTimestamp(), map["updatedAt"])
   }
 }

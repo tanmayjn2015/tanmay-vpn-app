@@ -269,7 +269,15 @@ private fun AuthenticatedVpnWorkspace(
   val isPinging by viewModel.isPingingServers.collectAsStateWithLifecycle()
   val serverSearch by viewModel.serverSearchQuery.collectAsStateWithLifecycle()
   val selectedRegion by viewModel.selectedRegion.collectAsStateWithLifecycle()
+  val serverSortMode by viewModel.serverSortMode.collectAsStateWithLifecycle()
   val networkAudit by viewModel.networkAudit.collectAsStateWithLifecycle()
+  val publicIpReport by viewModel.publicIpReport.collectAsStateWithLifecycle()
+  val isCheckingIp by viewModel.isCheckingIp.collectAsStateWithLifecycle()
+  val speedBenchmark by viewModel.speedBenchmark.collectAsStateWithLifecycle()
+  val isRunningSpeedTest by viewModel.isRunningSpeedTest.collectAsStateWithLifecycle()
+  val domainCheckResult by viewModel.domainCheckResult.collectAsStateWithLifecycle()
+  val isInspectingDomain by viewModel.isInspectingDomain.collectAsStateWithLifecycle()
+  val activePreset by viewModel.activePreset.collectAsStateWithLifecycle()
   val dnsLogs by viewModel.dnsLogs.collectAsStateWithLifecycle()
   val lastError by viewModel.lastError.collectAsStateWithLifecycle()
   val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
@@ -282,6 +290,7 @@ private fun AuthenticatedVpnWorkspace(
   val profileState by cloudSyncViewModel.profileState.collectAsStateWithLifecycle()
   val configState by cloudSyncViewModel.configState.collectAsStateWithLifecycle()
   val auditsState by cloudSyncViewModel.auditsState.collectAsStateWithLifecycle()
+  val speedBenchmarksState by cloudSyncViewModel.speedBenchmarksState.collectAsStateWithLifecycle()
   val workspaceReady by cloudSyncViewModel.workspaceReady.collectAsStateWithLifecycle()
   val syncNotice by cloudSyncViewModel.syncNotice.collectAsStateWithLifecycle()
 
@@ -504,6 +513,9 @@ private fun AuthenticatedVpnWorkspace(
                 settings = settings,
                 telemetry = telemetry,
                 networkAudit = networkAudit,
+                publicIpReport = publicIpReport,
+                isCheckingIp = isCheckingIp,
+                activePreset = activePreset,
                 lastError = lastError,
                 onToggleConnect = { toggleVpnConnection() },
                 onOpenServers = { navigateToTab(ROUTE_SERVERS) },
@@ -514,8 +526,12 @@ private fun AuthenticatedVpnWorkspace(
                     startVpnFlow()
                   }
                 },
+                onApplyPreset = viewModel::applySecurityPreset,
+                onCheckPublicIp = viewModel::checkPublicIpAndLeaks,
                 onToggleMalwareShield = viewModel::setMalwareShield,
                 onToggleAdTracker = viewModel::setAdTrackerBlocker,
+                onToggleDohDns = viewModel::setDohEncryptedDns,
+                onToggleCryptoGuard = viewModel::setCryptoMinerGuard,
                 onToggleKillSwitch = { enabled ->
                   if (!viewModel.setKillSwitch(enabled)) {
                     navigateToTab(ROUTE_PLANS)
@@ -539,9 +555,11 @@ private fun AuthenticatedVpnWorkspace(
                 favoriteIds = settings.favoriteServerIds,
                 searchQuery = serverSearch,
                 selectedRegion = selectedRegion,
+                sortMode = serverSortMode,
                 isPinging = isPinging,
                 onSearchChange = viewModel::updateServerSearch,
                 onRegionSelected = viewModel::updateSelectedRegion,
+                onSortModeSelected = viewModel::updateServerSortMode,
                 onPingAll = viewModel::pingAllServers,
                 onSelectServer = { node ->
                   val allowed = viewModel.selectServer(node, autoReconnect = true)
@@ -572,8 +590,24 @@ private fun AuthenticatedVpnWorkspace(
                 dnsLogs = dnsLogs,
                 diagnosticResult = diagnosticResult,
                 isRunningDiagnostic = isRunningDiagnostic,
+                speedBenchmark = speedBenchmark,
+                isRunningSpeedTest = isRunningSpeedTest,
+                domainCheckResult = domainCheckResult,
+                isInspectingDomain = isInspectingDomain,
                 cloudAuditsState = auditsState,
+                cloudSpeedTestsState = speedBenchmarksState,
                 onRunDiagnostic = viewModel::runSecurityDiagnostic,
+                onRunSpeedTest = {
+                  viewModel.runSpeedBenchmark { result ->
+                    cloudSyncViewModel.recordSpeedBenchmark(
+                      result = result,
+                      serverLabel = selectedServer.fullName,
+                      protocol = settings.protocol
+                    )
+                  }
+                },
+                onDeleteCloudSpeedTest = cloudSyncViewModel::deleteSpeedBenchmark,
+                onInspectDomain = viewModel::inspectDomain,
                 onSaveCloudAudit = { cloudSyncViewModel.recordSecurityAudit(networkAudit) },
                 onDeleteCloudAudit = cloudSyncViewModel::deleteSecurityAudit,
                 onRepairWifi = viewModel::repairWifiTunnel,
@@ -581,6 +615,10 @@ private fun AuthenticatedVpnWorkspace(
                 onSetMalwareShield = viewModel::setMalwareShield,
                 onSetPhishingGuard = viewModel::setPhishingGuard,
                 onSetAdTrackerBlocker = viewModel::setAdTrackerBlocker,
+                onSetCryptoMinerGuard = viewModel::setCryptoMinerGuard,
+                onSetSocialTrackerBlocker = viewModel::setSocialTrackerBlocker,
+                onSetFamilySafeFilter = viewModel::setFamilySafeFilter,
+                onSetDohEncryptedDns = viewModel::setDohEncryptedDns,
                 onSetKillSwitch = { enabled ->
                   if (!viewModel.setKillSwitch(enabled)) {
                     navigateToTab(ROUTE_PLANS)
@@ -596,6 +634,8 @@ private fun AuthenticatedVpnWorkspace(
                 onSetDnsResolver = viewModel::setDnsResolver,
                 onAddBlockedDomain = viewModel::addCustomBlockedDomain,
                 onRemoveBlockedDomain = viewModel::removeCustomBlockedDomain,
+                onAddAllowedDomain = viewModel::addCustomAllowedDomain,
+                onRemoveAllowedDomain = viewModel::removeCustomAllowedDomain,
                 onClearLogs = viewModel::clearDnsLogs
               )
             }

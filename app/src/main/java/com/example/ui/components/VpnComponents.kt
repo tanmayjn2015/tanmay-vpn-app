@@ -648,6 +648,7 @@ fun CyberRouteMapCanvas(
   val primaryColor = vpnColors.protectedGreen
   val secondaryColor = vpnColors.telemetryCyan
   val dotGridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+  val pulseCoreColor = MaterialTheme.colorScheme.onBackground
   val isConnected = connectionState == VpnConnectionState.CONNECTED
   val isConnecting = connectionState == VpnConnectionState.CONNECTING
 
@@ -763,7 +764,7 @@ fun CyberRouteMapCanvas(
         center = Offset(px, py)
       )
       drawCircle(
-        color = Color.White,
+        color = pulseCoreColor,
         radius = 3.dp.toPx(),
         center = Offset(px, py)
       )

@@ -4,11 +4,14 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.firebase.CloudSecurityAudit
+import com.example.firebase.CloudSpeedBenchmark
 import com.example.firebase.CloudUserProfile
 import com.example.firebase.CloudVpnConfig
 import com.example.firebase.FirebaseSyncRepository
 import com.example.firebase.UiState
 import com.example.model.NetworkSecurityAudit
+import com.example.model.SpeedBenchmarkResult
+import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -80,6 +83,22 @@ class CloudSyncViewModel(
         initialValue = UiState.Loading
       )
 
+  val speedBenchmarksState: StateFlow<UiState<List<CloudSpeedBenchmark>>> =
+    repository.observeSpeedBenchmarks(currentUserId)
+      .map<List<CloudSpeedBenchmark>, UiState<List<CloudSpeedBenchmark>>> { UiState.Success(it) }
+      .catch { error ->
+        val firestoreError = unwrapFirestoreError(error)
+        if (firestoreError == null && error is CancellationException) throw error
+        val rootError = firestoreError ?: error
+        Log.w(TAG, "Error observing speed benchmarks", rootError)
+        emit(UiState.Error(rootError.message ?: "Failed to load speed tests"))
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = UiState.Loading
+      )
+
   fun initializeWorkspaceIfNeeded(localSettings: VpnSettingsState) {
     if (_workspaceReady.value) return
     viewModelScope.launch {
@@ -127,6 +146,31 @@ class CloudSyncViewModel(
   fun deleteSecurityAudit(auditId: String) {
     viewModelScope.launch {
       repository.deleteSecurityAudit(currentUserId, auditId)
+        .onFailure { err ->
+          _syncNotice.value = "Delete failed: ${err.localizedMessage ?: "Error"}"
+        }
+    }
+  }
+
+  fun recordSpeedBenchmark(
+    result: SpeedBenchmarkResult,
+    serverLabel: String,
+    protocol: VpnProtocol
+  ) {
+    viewModelScope.launch {
+      repository.saveSpeedBenchmark(currentUserId, result, serverLabel, protocol)
+        .onSuccess {
+          _syncNotice.value = "Speed benchmark synced to Cloud Firestore"
+        }
+        .onFailure { err ->
+          _syncNotice.value = "Could not sync speed test: ${err.localizedMessage ?: "Offline"}"
+        }
+    }
+  }
+
+  fun deleteSpeedBenchmark(testId: String) {
+    viewModelScope.launch {
+      repository.deleteSpeedBenchmark(currentUserId, testId)
         .onFailure { err ->
           _syncNotice.value = "Delete failed: ${err.localizedMessage ?: "Error"}"
         }

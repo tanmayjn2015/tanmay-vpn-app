@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -29,11 +33,14 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +72,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.NetworkSecurityAudit
+import com.example.model.PublicIpReport
+import com.example.model.SecurityPreset
 import com.example.model.VpnConnectionState
 import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
@@ -80,6 +90,7 @@ import com.example.ui.components.formatSpeed
 import com.example.ui.theme.LocalVpnColors
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShieldDashboardScreen(
   connectionState: VpnConnectionState,
@@ -87,13 +98,20 @@ fun ShieldDashboardScreen(
   settings: VpnSettingsState,
   telemetry: VpnTelemetry,
   networkAudit: NetworkSecurityAudit,
+  publicIpReport: PublicIpReport?,
+  isCheckingIp: Boolean,
+  activePreset: SecurityPreset?,
   lastError: String?,
   onToggleConnect: () -> Unit,
   onOpenServers: () -> Unit,
   onOpenSecurity: () -> Unit,
   onQuickestServer: () -> Unit,
+  onApplyPreset: (SecurityPreset) -> Unit,
+  onCheckPublicIp: () -> Unit,
   onToggleMalwareShield: (Boolean) -> Unit,
   onToggleAdTracker: (Boolean) -> Unit,
+  onToggleDohDns: (Boolean) -> Unit,
+  onToggleCryptoGuard: (Boolean) -> Unit,
   onToggleKillSwitch: (Boolean) -> Unit,
   onCycleTheme: () -> Unit,
   onOpenPlans: () -> Unit,
@@ -219,6 +237,7 @@ fun ShieldDashboardScreen(
                         color = vpnColors.telemetryCyanContainer,
                         border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.55f)),
                         modifier = Modifier
+                          .minimumInteractiveComponentSize()
                           .clip(RoundedCornerShape(6.dp))
                           .clickable(onClick = onOpenPlans)
                           .testTag("dashboard_plan_badge")
@@ -227,7 +246,7 @@ fun ShieldDashboardScreen(
                           text = settings.subscriptionTier.badgeLabel,
                           style = MaterialTheme.typography.labelSmall,
                           color = vpnColors.telemetryCyan,
-                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                       }
                     }
@@ -237,7 +256,7 @@ fun ShieldDashboardScreen(
                       color = vpnColors.telemetryCyan
                     )
                     Text(
-                      text = settings.protocol.displayName,
+                      text = "${settings.protocol.displayName}${if (settings.dohEncryptedDnsEnabled) " • DoH" else ""}",
                       style = MaterialTheme.typography.labelSmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -252,6 +271,7 @@ fun ShieldDashboardScreen(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                     border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.45f)),
                     modifier = Modifier
+                      .minimumInteractiveComponentSize()
                       .clip(RoundedCornerShape(50))
                       .clickable(onClick = onCycleTheme)
                       .testTag("cycle_theme_button")
@@ -261,8 +281,8 @@ fun ShieldDashboardScreen(
                       contentDescription = "Switch visual theme",
                       tint = vpnColors.telemetryCyan,
                       modifier = Modifier
-                        .padding(8.dp)
-                        .size(18.dp)
+                        .padding(10.dp)
+                        .size(20.dp)
                     )
                   }
                 }
@@ -359,7 +379,7 @@ fun ShieldDashboardScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                      text = "DNS ${settings.dnsResolver.primaryIp}",
+                      text = "${if (settings.dohEncryptedDnsEnabled) "DoH" else "DNS"} ${settings.dnsResolver.primaryIp}",
                       style = MaterialTheme.typography.labelSmall,
                       color = MaterialTheme.colorScheme.onSurface
                     )
@@ -394,6 +414,48 @@ fun ShieldDashboardScreen(
                 text = lastError.orEmpty(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onBackground
+              )
+            }
+          }
+        }
+      }
+
+      // 1-Tap Tactical Security Presets
+      item {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          Text(
+            text = "Tactical Security Presets",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(bottom = 8.dp)
+          )
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            items(SecurityPreset.entries) { preset ->
+              val selected = activePreset == preset
+              FilterChip(
+                selected = selected,
+                onClick = { onApplyPreset(preset) },
+                modifier = Modifier.testTag("preset_chip_${preset.id}"),
+                label = {
+                  Text(
+                    text = preset.title,
+                    style = MaterialTheme.typography.labelLarge
+                  )
+                },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                  )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = vpnColors.telemetryCyanContainer,
+                  selectedLabelColor = vpnColors.telemetryCyan,
+                  selectedLeadingIconColor = vpnColors.telemetryCyan
+                )
               )
             }
           }
@@ -466,6 +528,114 @@ fun ShieldDashboardScreen(
               contentDescription = "Select server",
               tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+          }
+        }
+      }
+
+      // Live Public IP, ASN & DNS Leak Inspector Card
+      item {
+        NeonGlassCard(
+          modifier = Modifier.fillMaxWidth(),
+          shape = MaterialTheme.shapes.medium,
+          glowAccent = vpnColors.electricBlue,
+          secondaryAccent = vpnColors.accentMagenta
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Public,
+                  contentDescription = null,
+                  tint = vpnColors.telemetryCyan,
+                  modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                  text = "Public IP & Leak Inspector",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onBackground
+                )
+              }
+              NeonGradientButton(
+                onClick = onCheckPublicIp,
+                enabled = !isCheckingIp,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                gradientColors = listOf(vpnColors.telemetryCyan, vpnColors.protectedGreen),
+                glowColor = vpnColors.telemetryCyan,
+                modifier = Modifier.testTag("check_ip_button")
+              ) {
+                if (isCheckingIp) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                  )
+                } else {
+                  Icon(
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp)
+                  )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = if (isCheckingIp) "Checking" else "Inspect IP",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onPrimary
+                )
+              }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (publicIpReport == null) {
+              Text(
+                text = "Tap Inspect IP to verify your live external IP address, ISP/ASN location, and DNS/IPv6 leak status.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            } else {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = publicIpReport.publicIp,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = vpnColors.telemetryCyan
+                  )
+                  Text(
+                    text = "${publicIpReport.city}, ${publicIpReport.country} • ${publicIpReport.ispOrAsn}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+                StatusPillBadge(
+                  text = if (publicIpReport.dnsLeakSafe) "LEAK SHIELDED" else "EXPOSED",
+                  accentColor = if (publicIpReport.dnsLeakSafe) vpnColors.protectedGreen else vpnColors.warningAmber,
+                  containerColor = if (publicIpReport.dnsLeakSafe) vpnColors.protectedGreenContainer else vpnColors.warningAmberContainer
+                )
+              }
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = publicIpReport.leakSummary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (publicIpReport.dnsLeakSafe) vpnColors.protectedGreen else vpnColors.warningAmber
+              )
+            }
           }
         }
       }
@@ -592,42 +762,50 @@ fun ShieldDashboardScreen(
                 style = MaterialTheme.typography.labelLarge,
                 color = vpnColors.telemetryCyan,
                 modifier = Modifier
+                  .minimumInteractiveComponentSize()
                   .clip(RoundedCornerShape(8.dp))
                   .clickable(onClick = onOpenSecurity)
-                  .padding(horizontal = 8.dp, vertical = 4.dp)
+                  .padding(horizontal = 10.dp, vertical = 6.dp)
                   .testTag("open_security_link")
               )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
+            FlowRow(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
               QuickGuardChip(
                 label = "Malware",
                 selected = settings.malwareShieldEnabled,
                 onClick = { onToggleMalwareShield(!settings.malwareShieldEnabled) },
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("quick_malware_chip")
+                modifier = Modifier.testTag("quick_malware_chip")
               )
               QuickGuardChip(
                 label = "Ad/Tracker",
                 selected = settings.adTrackerBlockerEnabled,
                 onClick = { onToggleAdTracker(!settings.adTrackerBlockerEnabled) },
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("quick_tracker_chip")
+                modifier = Modifier.testTag("quick_tracker_chip")
+              )
+              QuickGuardChip(
+                label = "DoH DNS",
+                selected = settings.dohEncryptedDnsEnabled,
+                onClick = { onToggleDohDns(!settings.dohEncryptedDnsEnabled) },
+                modifier = Modifier.testTag("quick_doh_chip")
+              )
+              QuickGuardChip(
+                label = "Crypto Guard",
+                selected = settings.cryptoMinerGuardEnabled,
+                onClick = { onToggleCryptoGuard(!settings.cryptoMinerGuardEnabled) },
+                modifier = Modifier.testTag("quick_crypto_chip")
               )
               QuickGuardChip(
                 label = "Kill Switch",
                 selected = settings.killSwitchEnabled,
                 onClick = { onToggleKillSwitch(!settings.killSwitchEnabled) },
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("quick_killswitch_chip")
+                modifier = Modifier.testTag("quick_killswitch_chip")
               )
             }
           }

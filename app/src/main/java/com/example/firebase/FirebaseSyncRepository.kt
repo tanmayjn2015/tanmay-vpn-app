@@ -6,6 +6,7 @@ import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
 import com.example.model.NetworkSecurityAudit
+import com.example.model.SpeedBenchmarkResult
 import com.example.model.SubscriptionTier
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
@@ -53,6 +54,9 @@ class FirebaseSyncRepository(
   private fun auditsCollectionRef(userId: String) =
     userDocRef(userId).collection("securityAudits")
 
+  private fun speedTestsCollectionRef(userId: String) =
+    userDocRef(userId).collection("speedTests")
+
   fun observeUserProfile(userId: String): Flow<CloudUserProfile?> = flow {
     val uid = requireUserId(userId)
     val path = "users/$uid"
@@ -96,6 +100,27 @@ class FirebaseSyncRepository(
         .map { snapshot ->
           snapshot.toObjects(
             CloudSecurityAudit::class.java,
+            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+          )
+        }
+        .catch { error ->
+          logFlowError(error, OperationType.LIST, path, uid)
+          throw error
+        }
+    )
+  }
+
+  fun observeSpeedBenchmarks(userId: String): Flow<List<CloudSpeedBenchmark>> = flow {
+    val uid = requireUserId(userId)
+    val path = "users/$uid/speedTests"
+    emitAll(
+      speedTestsCollectionRef(uid)
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(15)
+        .snapshots()
+        .map { snapshot ->
+          snapshot.toObjects(
+            CloudSpeedBenchmark::class.java,
             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
           )
         }
@@ -189,6 +214,10 @@ class FirebaseSyncRepository(
             "malwareShieldEnabled" to settings.malwareShieldEnabled,
             "adTrackerBlockerEnabled" to settings.adTrackerBlockerEnabled,
             "phishingGuardEnabled" to settings.phishingGuardEnabled,
+            "cryptoMinerGuardEnabled" to settings.cryptoMinerGuardEnabled,
+            "socialTrackerBlockerEnabled" to settings.socialTrackerBlockerEnabled,
+            "familySafeFilterEnabled" to settings.familySafeFilterEnabled,
+            "dohEncryptedDnsEnabled" to settings.dohEncryptedDnsEnabled,
             "killSwitchEnabled" to settings.killSwitchEnabled,
             "dnsLeakProtectionEnabled" to settings.dnsLeakProtectionEnabled,
             "ipv6LeakGuardEnabled" to settings.ipv6LeakGuardEnabled,
@@ -197,6 +226,7 @@ class FirebaseSyncRepository(
             "favoriteServerIds" to settings.favoriteServerIds.take(50).map { it.take(200) },
             "bypassedPackages" to settings.bypassedPackages.take(200).map { it.take(200) },
             "customBlockedDomains" to settings.customBlockedDomains.take(200).map { it.take(200) },
+            "customAllowedDomains" to settings.customAllowedDomains.take(200).map { it.take(200) },
             "updatedAt" to FieldValue.serverTimestamp()
           )
         ).await()
@@ -283,6 +313,43 @@ class FirebaseSyncRepository(
       val uid = requireUserId(userId)
       require(auditId.isNotBlank()) { "Audit ID must not be blank" }
       auditsCollectionRef(uid).document(auditId).delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun saveSpeedBenchmark(
+    userId: String,
+    result: SpeedBenchmarkResult,
+    serverLabel: String,
+    protocol: VpnProtocol
+  ): Result<Unit> {
+    var path = "users/$userId/speedTests"
+    return try {
+      val uid = requireUserId(userId)
+      val docRef = speedTestsCollectionRef(uid).document()
+      path = docRef.path
+      val payload = CloudSpeedBenchmark.fromResult(uid, result, serverLabel, protocol).toCreateMap()
+      docRef.set(payload).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteSpeedBenchmark(userId: String, testId: String): Result<Unit> {
+    val path = "users/$userId/speedTests/$testId"
+    return try {
+      val uid = requireUserId(userId)
+      require(testId.isNotBlank()) { "Speed test ID must not be blank" }
+      speedTestsCollectionRef(uid).document(testId).delete().await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e

@@ -78,6 +78,10 @@ service cloud.firestore {
              data.malwareShieldEnabled is bool &&
              data.adTrackerBlockerEnabled is bool &&
              data.phishingGuardEnabled is bool &&
+             data.cryptoMinerGuardEnabled is bool &&
+             data.socialTrackerBlockerEnabled is bool &&
+             data.familySafeFilterEnabled is bool &&
+             data.dohEncryptedDnsEnabled is bool &&
              data.killSwitchEnabled is bool &&
              data.dnsLeakProtectionEnabled is bool &&
              data.ipv6LeakGuardEnabled is bool &&
@@ -85,7 +89,8 @@ service cloud.firestore {
              data.mtuSize is int && data.mtuSize >= 576 && data.mtuSize <= 1500 &&
              isStringListBounded(data.favoriteServerIds, 50) &&
              isStringListBounded(data.bypassedPackages, 200) &&
-             isStringListBounded(data.customBlockedDomains, 200);
+             isStringListBounded(data.customBlockedDomains, 200) &&
+             isStringListBounded(data.customAllowedDomains, 200);
     }
 
     function isValidSecurityAudit(data, userId) {
@@ -101,6 +106,16 @@ service cloud.firestore {
              data.captivePortal is bool &&
              data.underlyingDnsLabel is string && data.underlyingDnsLabel.size() >= 1 && data.underlyingDnsLabel.size() <= 120 &&
              data.statusMessage is string && data.statusMessage.size() >= 1 && data.statusMessage.size() <= 400;
+    }
+
+    function isValidSpeedBenchmark(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.downloadMbps is number && data.downloadMbps >= 0 && data.downloadMbps <= 10000 &&
+             data.latencyMs is int && data.latencyMs >= 1 && data.latencyMs <= 30000 &&
+             data.jitterMs is int && data.jitterMs >= 0 && data.jitterMs <= 10000 &&
+             data.serverLabel is string && data.serverLabel.size() >= 1 && data.serverLabel.size() <= 100 &&
+             data.protocol is string && isValidProtocol(data.protocol) &&
+             data.endpointLabel is string && data.endpointLabel.size() >= 1 && data.endpointLabel.size() <= 100;
     }
 
     // --- COLLECTION RULES ---
@@ -169,6 +184,10 @@ service cloud.firestore {
                            'malwareShieldEnabled',
                            'adTrackerBlockerEnabled',
                            'phishingGuardEnabled',
+                           'cryptoMinerGuardEnabled',
+                           'socialTrackerBlockerEnabled',
+                           'familySafeFilterEnabled',
+                           'dohEncryptedDnsEnabled',
                            'killSwitchEnabled',
                            'dnsLeakProtectionEnabled',
                            'ipv6LeakGuardEnabled',
@@ -177,6 +196,7 @@ service cloud.firestore {
                            'favoriteServerIds',
                            'bypassedPackages',
                            'customBlockedDomains',
+                           'customAllowedDomains',
                            'createdAt',
                            'updatedAt'
                          ]) &&
@@ -188,6 +208,10 @@ service cloud.firestore {
                            'malwareShieldEnabled',
                            'adTrackerBlockerEnabled',
                            'phishingGuardEnabled',
+                           'cryptoMinerGuardEnabled',
+                           'socialTrackerBlockerEnabled',
+                           'familySafeFilterEnabled',
+                           'dohEncryptedDnsEnabled',
                            'killSwitchEnabled',
                            'dnsLeakProtectionEnabled',
                            'ipv6LeakGuardEnabled',
@@ -196,6 +220,7 @@ service cloud.firestore {
                            'favoriteServerIds',
                            'bypassedPackages',
                            'customBlockedDomains',
+                           'customAllowedDomains',
                            'createdAt',
                            'updatedAt'
                          ]) &&
@@ -216,6 +241,10 @@ service cloud.firestore {
                              'malwareShieldEnabled',
                              'adTrackerBlockerEnabled',
                              'phishingGuardEnabled',
+                             'cryptoMinerGuardEnabled',
+                             'socialTrackerBlockerEnabled',
+                             'familySafeFilterEnabled',
+                             'dohEncryptedDnsEnabled',
                              'killSwitchEnabled',
                              'dnsLeakProtectionEnabled',
                              'ipv6LeakGuardEnabled',
@@ -225,6 +254,7 @@ service cloud.firestore {
                              'favoriteServerIds',
                              'bypassedPackages',
                              'customBlockedDomains',
+                             'customAllowedDomains',
                              'updatedAt'
                            ]) ||
                            incoming().diff(existing()).affectedKeys().hasOnly([
@@ -234,6 +264,10 @@ service cloud.firestore {
                              'malwareShieldEnabled',
                              'adTrackerBlockerEnabled',
                              'phishingGuardEnabled',
+                             'cryptoMinerGuardEnabled',
+                             'socialTrackerBlockerEnabled',
+                             'familySafeFilterEnabled',
+                             'dohEncryptedDnsEnabled',
                              'killSwitchEnabled',
                              'dnsLeakProtectionEnabled',
                              'ipv6LeakGuardEnabled',
@@ -242,6 +276,7 @@ service cloud.firestore {
                              'favoriteServerIds',
                              'bypassedPackages',
                              'customBlockedDomains',
+                             'customAllowedDomains',
                              'updatedAt'
                            ])
                          );
@@ -314,6 +349,44 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(auditId);
+      }
+
+      // Live HTTPS speed & latency benchmarks subcollection
+      match /speedTests/{testId} {
+        allow get: if isOwner(userId) && isValidId(testId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(testId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'downloadMbps',
+                           'latencyMs',
+                           'jitterMs',
+                           'serverLabel',
+                           'protocol',
+                           'endpointLabel',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'downloadMbps',
+                           'latencyMs',
+                           'jitterMs',
+                           'serverLabel',
+                           'protocol',
+                           'endpointLabel',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidSpeedBenchmark(incoming(), userId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(testId);
       }
     }
   }
