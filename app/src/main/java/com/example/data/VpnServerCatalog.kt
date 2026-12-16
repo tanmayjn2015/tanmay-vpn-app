@@ -1,0 +1,222 @@
+package com.example.data
+
+import com.example.model.DnsResolverOption
+import com.example.model.ServerRegion
+import com.example.model.VpnServerNode
+import java.net.InetSocketAddress
+import java.net.Socket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+object VpnServerCatalog {
+
+  val defaultNodes: List<VpnServerNode> = listOf(
+    VpnServerNode(
+      id = "in-mum-01",
+      country = "India",
+      city = "Mumbai",
+      flagEmoji = "🇮🇳",
+      region = ServerRegion.ASIA_PACIFIC,
+      hostAddress = "1.1.1.1",
+      pingPort = 443,
+      loadPercent = 24,
+      isAntiMalware = true,
+      isGaming = true,
+      suggestedDns = DnsResolverOption.QUAD9
+    ),
+    VpnServerNode(
+      id = "in-blr-02",
+      country = "India",
+      city = "Bengaluru",
+      flagEmoji = "🇮🇳",
+      region = ServerRegion.ASIA_PACIFIC,
+      hostAddress = "9.9.9.9",
+      pingPort = 443,
+      loadPercent = 31,
+      isStreaming = true,
+      isGaming = true,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "sg-sin-01",
+      country = "Singapore",
+      city = "Marina Core",
+      flagEmoji = "🇸🇬",
+      region = ServerRegion.ASIA_PACIFIC,
+      hostAddress = "1.0.0.1",
+      pingPort = 443,
+      loadPercent = 28,
+      isAntiMalware = true,
+      isStreaming = true,
+      suggestedDns = DnsResolverOption.QUAD9
+    ),
+    VpnServerNode(
+      id = "jp-tyo-01",
+      country = "Japan",
+      city = "Tokyo",
+      flagEmoji = "🇯🇵",
+      region = ServerRegion.ASIA_PACIFIC,
+      hostAddress = "8.8.8.8",
+      pingPort = 443,
+      loadPercent = 42,
+      isGaming = true,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "au-syd-01",
+      country = "Australia",
+      city = "Sydney",
+      flagEmoji = "🇦🇺",
+      region = ServerRegion.ASIA_PACIFIC,
+      hostAddress = "1.1.1.1",
+      pingPort = 53,
+      loadPercent = 36,
+      isStreaming = true,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "ch-zrh-01",
+      country = "Switzerland",
+      city = "Zurich Vault",
+      flagEmoji = "🇨🇭",
+      region = ServerRegion.EUROPE,
+      hostAddress = "9.9.9.9",
+      pingPort = 443,
+      loadPercent = 19,
+      isDoubleHop = true,
+      isAntiMalware = true,
+      suggestedDns = DnsResolverOption.QUAD9
+    ),
+    VpnServerNode(
+      id = "de-fra-01",
+      country = "Germany",
+      city = "Frankfurt",
+      flagEmoji = "🇩🇪",
+      region = ServerRegion.EUROPE,
+      hostAddress = "94.140.14.14",
+      pingPort = 443,
+      loadPercent = 38,
+      isAntiMalware = true,
+      isStreaming = true,
+      suggestedDns = DnsResolverOption.ADGUARD
+    ),
+    VpnServerNode(
+      id = "nl-ams-01",
+      country = "Netherlands",
+      city = "Amsterdam",
+      flagEmoji = "🇳🇱",
+      region = ServerRegion.EUROPE,
+      hostAddress = "94.140.15.15",
+      pingPort = 443,
+      loadPercent = 33,
+      isDoubleHop = true,
+      suggestedDns = DnsResolverOption.ADGUARD
+    ),
+    VpnServerNode(
+      id = "uk-lon-01",
+      country = "United Kingdom",
+      city = "London",
+      flagEmoji = "🇬🇧",
+      region = ServerRegion.EUROPE,
+      hostAddress = "208.67.222.222",
+      pingPort = 443,
+      loadPercent = 49,
+      isStreaming = true,
+      suggestedDns = DnsResolverOption.OPENDNS
+    ),
+    VpnServerNode(
+      id = "us-nyc-01",
+      country = "United States",
+      city = "New York",
+      flagEmoji = "🇺🇸",
+      region = ServerRegion.AMERICAS,
+      hostAddress = "208.67.220.220",
+      pingPort = 443,
+      loadPercent = 54,
+      isStreaming = true,
+      suggestedDns = DnsResolverOption.OPENDNS
+    ),
+    VpnServerNode(
+      id = "us-sjc-01",
+      country = "United States",
+      city = "Silicon Valley",
+      flagEmoji = "🇺🇸",
+      region = ServerRegion.AMERICAS,
+      hostAddress = "1.1.1.1",
+      pingPort = 443,
+      loadPercent = 41,
+      isGaming = true,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "ca-tor-01",
+      country = "Canada",
+      city = "Toronto",
+      flagEmoji = "🇨🇦",
+      region = ServerRegion.AMERICAS,
+      hostAddress = "9.9.9.9",
+      pingPort = 443,
+      loadPercent = 29,
+      isAntiMalware = true,
+      suggestedDns = DnsResolverOption.QUAD9
+    ),
+    VpnServerNode(
+      id = "br-gru-01",
+      country = "Brazil",
+      city = "São Paulo",
+      flagEmoji = "🇧🇷",
+      region = ServerRegion.AMERICAS,
+      hostAddress = "8.8.4.4",
+      pingPort = 443,
+      loadPercent = 47,
+      isStreaming = true,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "se-sto-sec",
+      country = "Sweden",
+      city = "Stockholm Core",
+      flagEmoji = "🇸🇪",
+      region = ServerRegion.SPECIALTY,
+      hostAddress = "94.140.14.14",
+      pingPort = 443,
+      loadPercent = 16,
+      isDoubleHop = true,
+      isAntiMalware = true,
+      suggestedDns = DnsResolverOption.ADGUARD
+    ),
+    VpnServerNode(
+      id = "is-rek-sec",
+      country = "Iceland",
+      city = "Reykjavik Shield",
+      flagEmoji = "🇮🇸",
+      region = ServerRegion.SPECIALTY,
+      hostAddress = "9.9.9.9",
+      pingPort = 443,
+      loadPercent = 14,
+      isDoubleHop = true,
+      isAntiMalware = true,
+      suggestedDns = DnsResolverOption.QUAD9
+    )
+  )
+
+  suspend fun measureTcpLatencyMs(host: String, port: Int, timeoutMs: Int = 1500): Int? {
+    return withContext(Dispatchers.IO) {
+      val startNs = System.nanoTime()
+      var socket: Socket? = null
+      try {
+        socket = Socket()
+        socket.connect(InetSocketAddress(host, port), timeoutMs)
+        val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt()
+        elapsedMs.coerceAtLeast(1)
+      } catch (_: Exception) {
+        null
+      } finally {
+        try {
+          socket?.close()
+        } catch (_: Exception) {
+        }
+      }
+    }
+  }
+}

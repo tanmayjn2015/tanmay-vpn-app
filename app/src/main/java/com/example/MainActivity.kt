@@ -1,0 +1,382 @@
+package com.example
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.model.AppDesignTheme
+import com.example.model.VpnConnectionState
+import com.example.ui.VpnViewModel
+import com.example.ui.screens.SecurityCenterScreen
+import com.example.ui.screens.ServersScreen
+import com.example.ui.screens.ShieldDashboardScreen
+import com.example.ui.screens.SplitTunnelAndSettingsScreen
+import com.example.ui.theme.LocalVpnColors
+import com.example.ui.theme.TanmayVpnTheme
+
+const val ROUTE_SHIELD = "shield"
+const val ROUTE_SERVERS = "servers"
+const val ROUTE_SECURITY = "security"
+const val ROUTE_APPS = "apps"
+
+data class NavTab(
+  val route: String,
+  val labelRes: Int,
+  val selectedIcon: ImageVector,
+  val unselectedIcon: ImageVector
+)
+
+private val navTabs = listOf(
+  NavTab(ROUTE_SHIELD, R.string.nav_shield, Icons.Rounded.Shield, Icons.Outlined.Shield),
+  NavTab(ROUTE_SERVERS, R.string.nav_nodes, Icons.Rounded.Public, Icons.Outlined.Public),
+  NavTab(ROUTE_SECURITY, R.string.nav_security, Icons.Rounded.Security, Icons.Outlined.Security),
+  NavTab(ROUTE_APPS, R.string.nav_apps, Icons.Rounded.Apps, Icons.Outlined.Apps)
+)
+
+class MainActivity : ComponentActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+    )
+    setContent {
+      val viewModel: VpnViewModel = viewModel()
+      val settings by viewModel.settings.collectAsStateWithLifecycle()
+      TanmayVpnTheme(designTheme = settings.designTheme) {
+        TanmayVpnApp(viewModel = viewModel)
+      }
+    }
+  }
+}
+
+@Composable
+fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
+  val context = LocalContext.current
+  val vpnColors = LocalVpnColors.current
+  val navController = rememberNavController()
+  val backStackEntry by navController.currentBackStackEntryAsState()
+  val currentRoute = backStackEntry?.destination?.route ?: ROUTE_SHIELD
+
+  val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+  val settings by viewModel.settings.collectAsStateWithLifecycle()
+  val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+  val servers by viewModel.servers.collectAsStateWithLifecycle()
+  val selectedServer by viewModel.selectedServer.collectAsStateWithLifecycle()
+  val isPinging by viewModel.isPingingServers.collectAsStateWithLifecycle()
+  val serverSearch by viewModel.serverSearchQuery.collectAsStateWithLifecycle()
+  val selectedRegion by viewModel.selectedRegion.collectAsStateWithLifecycle()
+  val networkAudit by viewModel.networkAudit.collectAsStateWithLifecycle()
+  val dnsLogs by viewModel.dnsLogs.collectAsStateWithLifecycle()
+  val lastError by viewModel.lastError.collectAsStateWithLifecycle()
+  val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+  val appSearch by viewModel.appSearchQuery.collectAsStateWithLifecycle()
+  val diagnosticResult by viewModel.diagnosticResult.collectAsStateWithLifecycle()
+  val isRunningDiagnostic by viewModel.isRunningDiagnostic.collectAsStateWithLifecycle()
+
+  val vpnPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.StartActivityForResult()
+  ) { result ->
+    if (result.resultCode == Activity.RESULT_OK) {
+      viewModel.connectVpn()
+    }
+  }
+
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) {
+    // Proceed with VPN start regardless of notification choice
+    val prepareIntent = viewModel.prepareVpnIntent()
+    if (prepareIntent != null) {
+      vpnPermissionLauncher.launch(prepareIntent)
+    } else {
+      viewModel.connectVpn()
+    }
+  }
+
+  fun startVpnFlow() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS
+      ) == PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        return
+      }
+    }
+    val prepareIntent = viewModel.prepareVpnIntent()
+    if (prepareIntent != null) {
+      vpnPermissionLauncher.launch(prepareIntent)
+    } else {
+      viewModel.connectVpn()
+    }
+  }
+
+  fun toggleVpnConnection() {
+    when (connectionState) {
+      VpnConnectionState.CONNECTED, VpnConnectionState.CONNECTING -> viewModel.disconnectVpn()
+      VpnConnectionState.DISCONNECTED, VpnConnectionState.ERROR -> startVpnFlow()
+      VpnConnectionState.DISCONNECTING -> Unit
+    }
+  }
+
+  fun navigateToTab(route: String) {
+    navController.navigate(route) {
+      popUpTo(navController.graph.findStartDestination().id) {
+        saveState = true
+      }
+      launchSingleTop = true
+      restoreState = true
+    }
+  }
+
+  fun openSystemVpnSettings() {
+    try {
+      context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+    } catch (_: Exception) {
+    }
+  }
+
+  // Optional auto-connect if user enabled it and system consent is already granted
+  LaunchedEffect(settings.autoConnectOnLaunch) {
+    if (settings.autoConnectOnLaunch &&
+      connectionState == VpnConnectionState.DISCONNECTED &&
+      viewModel.prepareVpnIntent() == null
+    ) {
+      viewModel.connectVpn()
+    }
+  }
+
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val useNavRail = maxWidth >= 600.dp
+
+    Scaffold(
+      containerColor = MaterialTheme.colorScheme.background,
+      contentWindowInsets = WindowInsets.safeDrawing,
+      bottomBar = {
+        if (!useNavRail) {
+          NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surface,
+            windowInsets = WindowInsets.navigationBars
+          ) {
+            navTabs.forEach { tab ->
+              val selected = currentRoute == tab.route
+              val label = stringResource(id = tab.labelRes)
+              NavigationBarItem(
+                selected = selected,
+                onClick = { navigateToTab(tab.route) },
+                icon = {
+                  Icon(
+                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                    contentDescription = label
+                  )
+                },
+                label = { Text(label) },
+                modifier = Modifier.testTag("nav_tab_${tab.route}"),
+                colors = NavigationBarItemDefaults.colors(
+                  selectedIconColor = vpnColors.protectedGreen,
+                  selectedTextColor = vpnColors.protectedGreen,
+                  indicatorColor = vpnColors.protectedGreenContainer,
+                  unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                  unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              )
+            }
+          }
+        }
+      }
+    ) { innerPadding ->
+      Row(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(innerPadding)
+      ) {
+        if (useNavRail) {
+          NavigationRail(
+            containerColor = MaterialTheme.colorScheme.surface
+          ) {
+            navTabs.forEach { tab ->
+              val selected = currentRoute == tab.route
+              val label = stringResource(id = tab.labelRes)
+              NavigationRailItem(
+                selected = selected,
+                onClick = { navigateToTab(tab.route) },
+                icon = {
+                  Icon(
+                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                    contentDescription = label
+                  )
+                },
+                label = { Text(label) },
+                modifier = Modifier.testTag("nav_rail_${tab.route}"),
+                colors = NavigationRailItemDefaults.colors(
+                  selectedIconColor = vpnColors.protectedGreen,
+                  selectedTextColor = vpnColors.protectedGreen,
+                  indicatorColor = vpnColors.protectedGreenContainer,
+                  unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                  unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              )
+            }
+          }
+        }
+
+        Box(modifier = Modifier.weight(1f)) {
+          NavHost(
+            navController = navController,
+            startDestination = ROUTE_SHIELD
+          ) {
+            composable(ROUTE_SHIELD) {
+              ShieldDashboardScreen(
+                connectionState = connectionState,
+                selectedServer = selectedServer,
+                settings = settings,
+                telemetry = telemetry,
+                networkAudit = networkAudit,
+                lastError = lastError,
+                onToggleConnect = { toggleVpnConnection() },
+                onOpenServers = { navigateToTab(ROUTE_SERVERS) },
+                onOpenSecurity = { navigateToTab(ROUTE_SECURITY) },
+                onQuickestServer = {
+                  viewModel.selectQuickestServer()
+                  if (connectionState == VpnConnectionState.DISCONNECTED) {
+                    startVpnFlow()
+                  }
+                },
+                onToggleMalwareShield = viewModel::setMalwareShield,
+                onToggleAdTracker = viewModel::setAdTrackerBlocker,
+                onToggleKillSwitch = viewModel::setKillSwitch,
+                onCycleTheme = {
+                  val themes = AppDesignTheme.entries
+                  val nextIdx = (themes.indexOf(settings.designTheme) + 1) % themes.size
+                  viewModel.setDesignTheme(themes[nextIdx])
+                }
+              )
+            }
+
+            composable(ROUTE_SERVERS) {
+              ServersScreen(
+                servers = servers,
+                selectedServerId = settings.selectedServerId,
+                favoriteIds = settings.favoriteServerIds,
+                searchQuery = serverSearch,
+                selectedRegion = selectedRegion,
+                isPinging = isPinging,
+                onSearchChange = viewModel::updateServerSearch,
+                onRegionSelected = viewModel::updateSelectedRegion,
+                onPingAll = viewModel::pingAllServers,
+                onSelectServer = { node ->
+                  viewModel.selectServer(node, autoReconnect = true)
+                  if (connectionState == VpnConnectionState.DISCONNECTED) {
+                    startVpnFlow()
+                  }
+                  navigateToTab(ROUTE_SHIELD)
+                },
+                onToggleFavorite = viewModel::toggleFavorite,
+                onQuickestServer = {
+                  viewModel.selectQuickestServer()
+                  if (connectionState == VpnConnectionState.DISCONNECTED) {
+                    startVpnFlow()
+                  }
+                  navigateToTab(ROUTE_SHIELD)
+                }
+              )
+            }
+
+            composable(ROUTE_SECURITY) {
+              SecurityCenterScreen(
+                settings = settings,
+                networkAudit = networkAudit,
+                dnsLogs = dnsLogs,
+                diagnosticResult = diagnosticResult,
+                isRunningDiagnostic = isRunningDiagnostic,
+                onRunDiagnostic = viewModel::runSecurityDiagnostic,
+                onOpenSystemVpnSettings = { openSystemVpnSettings() },
+                onSetMalwareShield = viewModel::setMalwareShield,
+                onSetPhishingGuard = viewModel::setPhishingGuard,
+                onSetAdTrackerBlocker = viewModel::setAdTrackerBlocker,
+                onSetKillSwitch = viewModel::setKillSwitch,
+                onSetDnsLeakProtection = viewModel::setDnsLeakProtection,
+                onSetIpv6LeakGuard = viewModel::setIpv6LeakGuard,
+                onSetProtocol = viewModel::setProtocol,
+                onSetDnsResolver = viewModel::setDnsResolver,
+                onAddBlockedDomain = viewModel::addCustomBlockedDomain,
+                onRemoveBlockedDomain = viewModel::removeCustomBlockedDomain,
+                onClearLogs = viewModel::clearDnsLogs
+              )
+            }
+
+            composable(ROUTE_APPS) {
+              SplitTunnelAndSettingsScreen(
+                settings = settings,
+                installedApps = installedApps,
+                appSearchQuery = appSearch,
+                onAppSearchChange = viewModel::updateAppSearch,
+                onToggleAppBypass = viewModel::toggleAppBypass,
+                onSetAutoConnect = viewModel::setAutoConnect,
+                onSetMtuSize = viewModel::setMtuSize,
+                onSetDesignTheme = viewModel::setDesignTheme,
+                onOpenSystemVpnSettings = { openSystemVpnSettings() }
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}

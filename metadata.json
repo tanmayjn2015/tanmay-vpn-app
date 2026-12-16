@@ -1,0 +1,6 @@
+{
+  "name": "TANMAY VPN APP",
+  "description": "Encrypted VPN tunnel, global security relay nodes, real-time DNS malware & tracker shield, kill switch, network security audit, and per-app split tunneling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

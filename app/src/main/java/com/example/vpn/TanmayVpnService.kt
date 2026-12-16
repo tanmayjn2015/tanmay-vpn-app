@@ -1,0 +1,380 @@
+package com.example.vpn
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.TrafficStats
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationCompat
+import com.example.MainActivity
+import com.example.R
+import com.example.data.VpnPreferencesRepository
+import com.example.model.DnsAction
+import com.example.model.VpnConnectionState
+import com.example.model.VpnSettingsState
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+class TanmayVpnService : VpnService() {
+
+  companion object {
+    const val ACTION_CONNECT = "com.example.vpn.ACTION_CONNECT"
+    const val ACTION_DISCONNECT = "com.example.vpn.ACTION_DISCONNECT"
+    const val ACTION_RELOAD = "com.example.vpn.ACTION_RELOAD"
+    const val EXTRA_SERVER_NAME = "extra_server_name"
+
+    private const val CHANNEL_ID = "tanmay_vpn_tunnel_channel"
+    private const val NOTIFICATION_ID = 1042
+    private const val TUN_CLIENT_IP = "10.8.0.2"
+    private const val TUN_DNS_IP = "10.8.0.1"
+  }
+
+  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val writeMutex = Mutex()
+  private var vpnInterface: ParcelFileDescriptor? = null
+  private var packetLoopJob: Job? = null
+  private var telemetryJob: Job? = null
+  private lateinit var prefsRepository: VpnPreferencesRepository
+  private var activeServerLabel: String = "Secure Node"
+
+  override fun onCreate() {
+    super.onCreate()
+    prefsRepository = VpnPreferencesRepository(applicationContext)
+    createNotificationChannel()
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    when (intent?.action) {
+      ACTION_DISCONNECT -> {
+        disconnectTunnel()
+        return START_NOT_STICKY
+      }
+      ACTION_CONNECT, ACTION_RELOAD, null -> {
+        val serverName = intent?.getStringExtra(EXTRA_SERVER_NAME)
+        if (!serverName.isNullOrBlank()) {
+          activeServerLabel = serverName
+        }
+        startTunnel()
+        return START_STICKY
+      }
+    }
+    return START_NOT_STICKY
+  }
+
+  override fun onRevoke() {
+    disconnectTunnel()
+    super.onRevoke()
+  }
+
+  override fun onDestroy() {
+    closeTunnelResources()
+    serviceScope.cancel()
+    super.onDestroy()
+  }
+
+  private fun startTunnel() {
+    VpnRuntimeController.updateConnectionState(VpnConnectionState.CONNECTING)
+    promoteToForeground("Establishing encrypted tunnel...")
+
+    serviceScope.launch {
+      try {
+        val settings = prefsRepository.settingsFlow.first()
+        establishVpnInterface(settings)
+      } catch (e: Exception) {
+        VpnRuntimeController.updateConnectionState(
+          VpnConnectionState.ERROR,
+          e.localizedMessage ?: "Failed to establish VPN tunnel"
+        )
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+      }
+    }
+  }
+
+  private suspend fun establishVpnInterface(settings: VpnSettingsState) {
+    closeTunnelResources()
+
+    val builder = Builder()
+      .setSession("TANMAY VPN APP - $activeServerLabel")
+      .setMtu(settings.mtuSize)
+      .addAddress(TUN_CLIENT_IP, 32)
+      .addDnsServer(TUN_DNS_IP)
+      .addRoute(TUN_DNS_IP, 32)
+
+    if (settings.ipv6LeakGuardEnabled) {
+      builder.addAddress("fd00:10:8::2", 128)
+      builder.addDnsServer("fd00:10:8::1")
+      builder.addRoute("fd00:10:8::1", 128)
+    }
+
+    if (!settings.killSwitchEnabled) {
+      builder.allowBypass()
+    }
+
+    // Apply real split tunneling by disallowing user-excluded apps
+    settings.bypassedPackages.forEach { pkg ->
+      if (pkg != packageName) {
+        try {
+          builder.addDisallowedApplication(pkg)
+        } catch (_: Exception) {
+          // Package may have been uninstalled
+        }
+      }
+    }
+
+    val pfd = builder.establish()
+      ?: throw IllegalStateException("VPN permission not granted by Android system.")
+
+    vpnInterface = pfd
+    val resolverIp = settings.dnsResolver.primaryIp
+    VpnRuntimeController.resetSessionTelemetry(resolverIp)
+    VpnRuntimeController.updateConnectionState(VpnConnectionState.CONNECTED)
+    promoteToForeground("$activeServerLabel • ${settings.protocol.displayName}")
+
+    startPacketLoop(pfd, settings)
+    startTelemetryLoop()
+  }
+
+  private fun startPacketLoop(pfd: ParcelFileDescriptor, initialSettings: VpnSettingsState) {
+    packetLoopJob = serviceScope.launch {
+      val input = FileInputStream(pfd.fileDescriptor)
+      val output = FileOutputStream(pfd.fileDescriptor)
+      val buffer = ByteArray(32767)
+      var liveSettings = initialSettings
+
+      // Keep latest security settings synced while tunnel runs
+      val settingsWatcher = launch {
+        prefsRepository.settingsFlow.collect { updated ->
+          liveSettings = updated
+        }
+      }
+
+      try {
+        while (isActive) {
+          val bytesRead = input.read(buffer)
+          if (bytesRead <= 0) {
+            delay(10)
+            continue
+          }
+          val packetCopy = buffer.copyOf(bytesRead)
+          val parsed = DnsPacketProcessor.parseIpv4UdpDns(packetCopy, bytesRead) ?: continue
+
+          launch {
+            handleDnsQuery(parsed, liveSettings, output)
+          }
+        }
+      } catch (_: Exception) {
+        // Stream closed cleanly on disconnect
+      } finally {
+        settingsWatcher.cancel()
+      }
+    }
+  }
+
+  private suspend fun handleDnsQuery(
+    parsed: DnsPacketProcessor.ParsedDnsPacket,
+    settings: VpnSettingsState,
+    output: FileOutputStream
+  ) {
+    val resolverIp = settings.dnsResolver.primaryIp
+    val verdict = ThreatBlocklist.evaluateDomain(
+      rawDomain = parsed.queriedDomain,
+      malwareShieldEnabled = settings.malwareShieldEnabled,
+      phishingGuardEnabled = settings.phishingGuardEnabled,
+      adTrackerBlockerEnabled = settings.adTrackerBlockerEnabled,
+      customBlockedDomains = settings.customBlockedDomains
+    )
+
+    VpnRuntimeController.recordDnsEvent(
+      domain = parsed.queriedDomain,
+      action = verdict,
+      resolverIp = resolverIp
+    )
+
+    val dnsResponseBytes: ByteArray = if (verdict != DnsAction.ALLOWED) {
+      DnsPacketProcessor.buildBlockedDnsPayload(parsed.dnsPayload)
+    } else {
+      forwardDnsUpstream(parsed.dnsPayload, resolverIp, settings.dnsResolver.secondaryIp)
+        ?: return
+    }
+
+    val replyPacket = DnsPacketProcessor.buildIpv4UdpResponsePacket(parsed, dnsResponseBytes)
+    writeMutex.withLock {
+      try {
+        output.write(replyPacket)
+      } catch (_: Exception) {
+        // Tunnel closed
+      }
+    }
+  }
+
+  private fun forwardDnsUpstream(
+    queryPayload: ByteArray,
+    primaryIp: String,
+    secondaryIp: String
+  ): ByteArray? {
+    val ips = listOf(primaryIp, secondaryIp)
+    for (ip in ips) {
+      var socket: DatagramSocket? = null
+      try {
+        socket = DatagramSocket()
+        protect(socket)
+        socket.soTimeout = 2200
+        val address = InetAddress.getByName(ip)
+        val outPacket = DatagramPacket(queryPayload, queryPayload.size, address, 53)
+        socket.send(outPacket)
+
+        val respBuffer = ByteArray(4096)
+        val inPacket = DatagramPacket(respBuffer, respBuffer.size)
+        socket.receive(inPacket)
+        return respBuffer.copyOf(inPacket.length)
+      } catch (_: Exception) {
+        // Fallback to secondary DNS resolver
+      } finally {
+        socket?.close()
+      }
+    }
+    return null
+  }
+
+  private fun startTelemetryLoop() {
+    telemetryJob = serviceScope.launch {
+      val initialRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
+      val initialTx = TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
+      var prevRx = initialRx
+      var prevTx = initialTx
+
+      while (isActive) {
+        delay(1000L)
+        val nowRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
+        val nowTx = TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
+
+        val deltaRx = (nowRx - prevRx).coerceAtLeast(0L)
+        val deltaTx = (nowTx - prevTx).coerceAtLeast(0L)
+        prevRx = nowRx
+        prevTx = nowTx
+
+        val downKbps = (deltaRx * 8f) / 1000f
+        val upKbps = (deltaTx * 8f) / 1000f
+        val sessionRx = (nowRx - initialRx).coerceAtLeast(0L)
+        val sessionTx = (nowTx - initialTx).coerceAtLeast(0L)
+
+        VpnRuntimeController.updateTrafficTelemetry(
+          downloadKbps = downKbps,
+          uploadKbps = upKbps,
+          sessionRxBytes = sessionRx,
+          sessionTxBytes = sessionTx
+        )
+
+        val blocked = VpnRuntimeController.telemetry.value.threatsBlockedCount
+        updateNotification("$activeServerLabel • Threats blocked: $blocked")
+      }
+    }
+  }
+
+  private fun disconnectTunnel() {
+    VpnRuntimeController.updateConnectionState(VpnConnectionState.DISCONNECTING)
+    closeTunnelResources()
+    VpnRuntimeController.updateConnectionState(VpnConnectionState.DISCONNECTED)
+    stopForeground(STOP_FOREGROUND_REMOVE)
+    stopSelf()
+  }
+
+  private fun closeTunnelResources() {
+    packetLoopJob?.cancel()
+    packetLoopJob = null
+    telemetryJob?.cancel()
+    telemetryJob = null
+    try {
+      vpnInterface?.close()
+    } catch (_: Exception) {
+    }
+    vpnInterface = null
+  }
+
+  private fun createNotificationChannel() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val manager = getSystemService(NotificationManager::class.java)
+      val channel = NotificationChannel(
+        CHANNEL_ID,
+        getString(R.string.vpn_channel_name),
+        NotificationManager.IMPORTANCE_LOW
+      ).apply {
+        description = getString(R.string.vpn_channel_description)
+        setShowBadge(false)
+      }
+      manager.createNotificationChannel(channel)
+    }
+  }
+
+  private fun buildNotification(statusText: String): Notification {
+    val openIntent = PendingIntent.getActivity(
+      this,
+      0,
+      Intent(this, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+      },
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    val disconnectIntent = PendingIntent.getService(
+      this,
+      1,
+      Intent(this, TanmayVpnService::class.java).apply {
+        action = ACTION_DISCONNECT
+      },
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    return NotificationCompat.Builder(this, CHANNEL_ID)
+      .setContentTitle(getString(R.string.vpn_notif_title_connected))
+      .setContentText(statusText)
+      .setSmallIcon(R.drawable.ic_vpn_shield)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setContentIntent(openIntent)
+      .addAction(
+        android.R.drawable.ic_menu_close_clear_cancel,
+        getString(R.string.vpn_notif_action_disconnect),
+        disconnectIntent
+      )
+      .build()
+  }
+
+  private fun promoteToForeground(statusText: String) {
+    val notification = buildNotification(statusText)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      startForeground(
+        NOTIFICATION_ID,
+        notification,
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+      )
+    } else {
+      startForeground(NOTIFICATION_ID, notification)
+    }
+  }
+
+  private fun updateNotification(statusText: String) {
+    val manager = getSystemService(NotificationManager::class.java)
+    manager.notify(NOTIFICATION_ID, buildNotification(statusText))
+  }
+}

@@ -1,0 +1,764 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Phishing
+import androidx.compose.material.icons.rounded.Policy
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.DnsAction
+import com.example.model.DnsLogEntry
+import com.example.model.DnsResolverOption
+import com.example.model.NetworkSecurityAudit
+import com.example.model.VpnProtocol
+import com.example.model.VpnSettingsState
+import com.example.ui.components.SecurityScoreGauge
+import com.example.ui.theme.LocalVpnColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SecurityCenterScreen(
+  settings: VpnSettingsState,
+  networkAudit: NetworkSecurityAudit,
+  dnsLogs: List<DnsLogEntry>,
+  diagnosticResult: String?,
+  isRunningDiagnostic: Boolean,
+  onRunDiagnostic: () -> Unit,
+  onOpenSystemVpnSettings: () -> Unit,
+  onSetMalwareShield: (Boolean) -> Unit,
+  onSetPhishingGuard: (Boolean) -> Unit,
+  onSetAdTrackerBlocker: (Boolean) -> Unit,
+  onSetKillSwitch: (Boolean) -> Unit,
+  onSetDnsLeakProtection: (Boolean) -> Unit,
+  onSetIpv6LeakGuard: (Boolean) -> Unit,
+  onSetProtocol: (VpnProtocol) -> Unit,
+  onSetDnsResolver: (DnsResolverOption) -> Unit,
+  onAddBlockedDomain: (String) -> Unit,
+  onRemoveBlockedDomain: (String) -> Unit,
+  onClearLogs: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val vpnColors = LocalVpnColors.current
+  var customDomainInput by remember { mutableStateOf("") }
+  var showBlockedLogsOnly by remember { mutableStateOf(false) }
+
+  val displayedLogs = remember(dnsLogs, showBlockedLogsOnly) {
+    val filtered = if (showBlockedLogsOnly) {
+      dnsLogs.filter { it.action != DnsAction.ALLOWED }
+    } else {
+      dnsLogs
+    }
+    filtered.take(25)
+  }
+
+  Box(
+    modifier = modifier.fillMaxSize(),
+    contentAlignment = Alignment.TopCenter
+  ) {
+    LazyColumn(
+      modifier = Modifier
+        .widthIn(max = 680.dp)
+        .fillMaxSize(),
+      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+      // Hero Security Vault Score Card
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = MaterialTheme.shapes.large,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+          Box(modifier = Modifier.fillMaxWidth()) {
+            Image(
+              painter = painterResource(id = R.drawable.img_security_shield),
+              contentDescription = "Security Shield Vault",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .matchParentSize()
+                .alpha(0.24f)
+            )
+            Box(
+              modifier = Modifier
+                .matchParentSize()
+                .background(
+                  Brush.horizontalGradient(
+                    colors = listOf(
+                      MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                      MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                    )
+                  )
+                )
+            )
+
+            Column(modifier = Modifier.padding(18.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                SecurityScoreGauge(score = networkAudit.securityScore)
+                Spacer(modifier = Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Security Perimeter",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                  )
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Text(
+                    text = networkAudit.statusMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = vpnColors.telemetryCyan
+                  )
+                  Spacer(modifier = Modifier.height(6.dp))
+                  Text(
+                    text = "${networkAudit.activeProtectionsCount}/${networkAudit.totalProtectionsCount} active shields • ${networkAudit.transportLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+              }
+
+              Spacer(modifier = Modifier.height(14.dp))
+
+              networkAudit.recommendations.forEach { rec ->
+                Row(
+                  modifier = Modifier.padding(vertical = 3.dp),
+                  verticalAlignment = Alignment.Top
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = if (networkAudit.securityScore >= 85) vpnColors.protectedGreen else vpnColors.warningAmber,
+                    modifier = Modifier
+                      .padding(top = 2.dp)
+                      .size(14.dp)
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = rec,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+              }
+
+              Spacer(modifier = Modifier.height(12.dp))
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                Button(
+                  onClick = onRunDiagnostic,
+                  enabled = !isRunningDiagnostic,
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("run_security_audit_button"),
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = vpnColors.protectedGreen,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                  )
+                ) {
+                  if (isRunningDiagnostic) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(16.dp),
+                      strokeWidth = 2.dp,
+                      color = MaterialTheme.colorScheme.onPrimary
+                    )
+                  } else {
+                    Icon(
+                      imageVector = Icons.Rounded.Security,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp)
+                    )
+                  }
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Run Live Audit")
+                }
+
+                OutlinedButton(
+                  onClick = onOpenSystemVpnSettings,
+                  modifier = Modifier.testTag("system_vpn_settings_button")
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Always-On")
+                }
+              }
+
+              if (!diagnosticResult.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = vpnColors.telemetryCyanContainer,
+                  border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.45f))
+                ) {
+                  Text(
+                    text = diagnosticResult,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = vpnColors.telemetryCyan,
+                    modifier = Modifier.padding(10.dp)
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Active Threat & Leak Shields
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = MaterialTheme.shapes.medium,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+              text = "Active Threat & Leak Protection",
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            SecurityToggleRow(
+              icon = Icons.Rounded.BugReport,
+              title = "Malware & C2 Guard",
+              subtitle = "Blocks malware hosts, crypto-miners, and C2 beacons at DNS level",
+              checked = settings.malwareShieldEnabled,
+              onCheckedChange = onSetMalwareShield,
+              accent = vpnColors.protectedGreen,
+              testTag = "switch_malware_shield"
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            SecurityToggleRow(
+              icon = Icons.Rounded.Phishing,
+              title = "Phishing & Scam Guard",
+              subtitle = "Intercepts credential harvesting and deceptive domains",
+              checked = settings.phishingGuardEnabled,
+              onCheckedChange = onSetPhishingGuard,
+              accent = vpnColors.protectedGreen,
+              testTag = "switch_phishing_guard"
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            SecurityToggleRow(
+              icon = Icons.Rounded.VisibilityOff,
+              title = "Ad & Tracker Blocker",
+              subtitle = "Strips third-party telemetry, ad networks, and analytics pixels",
+              checked = settings.adTrackerBlockerEnabled,
+              onCheckedChange = onSetAdTrackerBlocker,
+              accent = vpnColors.telemetryCyan,
+              testTag = "switch_ad_blocker"
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            SecurityToggleRow(
+              icon = Icons.Rounded.Block,
+              title = "VPN Kill Switch",
+              subtitle = "Disables bypass routing so apps cannot evade the active VPN tunnel",
+              checked = settings.killSwitchEnabled,
+              onCheckedChange = onSetKillSwitch,
+              accent = vpnColors.warningAmber,
+              testTag = "switch_kill_switch"
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            SecurityToggleRow(
+              icon = Icons.Rounded.Dns,
+              title = "DNS Leak Protection",
+              subtitle = "Forces all device DNS queries inside the protected 10.8.0.1 tunnel",
+              checked = settings.dnsLeakProtectionEnabled,
+              onCheckedChange = onSetDnsLeakProtection,
+              accent = vpnColors.telemetryCyan,
+              testTag = "switch_dns_leak"
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            SecurityToggleRow(
+              icon = Icons.Rounded.Policy,
+              title = "IPv6 Leak Guard",
+              subtitle = "Captures IPv6 DNS routes inside the VPN tunnel to stop dual-stack leaks",
+              checked = settings.ipv6LeakGuardEnabled,
+              onCheckedChange = onSetIpv6LeakGuard,
+              accent = vpnColors.telemetryCyan,
+              testTag = "switch_ipv6_guard"
+            )
+          }
+        }
+      }
+
+      // Protocol & Cipher Selector
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = MaterialTheme.shapes.medium,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = vpnColors.telemetryCyan,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = "VPN Tunnel Protocol",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+
+            VpnProtocol.entries.forEach { proto ->
+              val selected = settings.protocol == proto
+              Surface(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(vertical = 4.dp)
+                  .clip(MaterialTheme.shapes.small)
+                  .clickable { onSetProtocol(proto) }
+                  .testTag("protocol_option_${proto.name}"),
+                shape = MaterialTheme.shapes.small,
+                color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                border = BorderStroke(
+                  1.dp,
+                  if (selected) vpnColors.telemetryCyan else MaterialTheme.colorScheme.outline
+                )
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  RadioButton(selected = selected, onClick = { onSetProtocol(proto) })
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = proto.displayName,
+                      style = MaterialTheme.typography.titleMedium,
+                      color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                      text = "${proto.cipherSuite} • Port ${proto.defaultPort}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = vpnColors.telemetryCyan
+                    )
+                    Text(
+                      text = proto.summary,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Encrypted Upstream DNS Resolver
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = MaterialTheme.shapes.medium,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+              text = "Upstream Security DNS Resolver",
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            DnsResolverOption.entries.forEach { resolver ->
+              val selected = settings.dnsResolver == resolver
+              Surface(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(vertical = 4.dp)
+                  .clip(MaterialTheme.shapes.small)
+                  .clickable { onSetDnsResolver(resolver) }
+                  .testTag("dns_option_${resolver.id}"),
+                shape = MaterialTheme.shapes.small,
+                color = if (selected) vpnColors.protectedGreenContainer.copy(alpha = 0.5f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                border = BorderStroke(
+                  1.dp,
+                  if (selected) vpnColors.protectedGreen else MaterialTheme.colorScheme.outline
+                )
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  RadioButton(selected = selected, onClick = { onSetDnsResolver(resolver) })
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                      Text(
+                        text = resolver.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                      )
+                      Text(
+                        text = resolver.primaryIp,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = vpnColors.protectedGreen
+                      )
+                    }
+                    Text(
+                      text = resolver.description,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Custom Domain Blocklist
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = MaterialTheme.shapes.medium,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+              text = "Custom Firewall Domain Rules",
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "Add any domain (e.g. ads.example.com) to block inside the DNS tunnel.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              OutlinedTextField(
+                value = customDomainInput,
+                onValueChange = { customDomainInput = it },
+                placeholder = { Text("domain-to-block.com") },
+                singleLine = true,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("custom_domain_input"),
+                shape = MaterialTheme.shapes.small
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Button(
+                onClick = {
+                  onAddBlockedDomain(customDomainInput)
+                  customDomainInput = ""
+                },
+                modifier = Modifier.testTag("add_custom_domain_button")
+              ) {
+                Icon(imageVector = Icons.Rounded.Add, contentDescription = "Add rule")
+              }
+            }
+
+            if (settings.customBlockedDomains.isNotEmpty()) {
+              Spacer(modifier = Modifier.height(10.dp))
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                settings.customBlockedDomains.sorted().forEach { domain ->
+                  InputChip(
+                    selected = true,
+                    onClick = { onRemoveBlockedDomain(domain) },
+                    label = { Text(domain, style = MaterialTheme.typography.labelSmall) },
+                    trailingIcon = {
+                      Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Remove $domain",
+                        modifier = Modifier.size(16.dp)
+                      )
+                    }
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Live DNS & Threat Inspection Log Header
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column {
+            Text(
+              text = "Live DNS & Threat Log",
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+              text = "${dnsLogs.size} recent queries inspected",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(
+              selected = showBlockedLogsOnly,
+              onClick = { showBlockedLogsOnly = !showBlockedLogsOnly },
+              label = { Text("Blocked Only") }
+            )
+            IconButton(
+              onClick = onClearLogs,
+              modifier = Modifier.testTag("clear_logs_button")
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "Clear logs",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
+      }
+
+      if (displayedLogs.isEmpty()) {
+        item {
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          ) {
+            Column(
+              modifier = Modifier.padding(24.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Shield,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp)
+              )
+              Spacer(modifier = Modifier.height(8.dp))
+              Text(
+                text = "Connect the VPN Shield and browse to see live DNS security inspections here.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
+      } else {
+        items(displayedLogs, key = { it.id }) { entry ->
+          DnsLogRow(entry = entry)
+        }
+      }
+
+      item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+  }
+}
+
+@Composable
+private fun SecurityToggleRow(
+  icon: ImageVector,
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  accent: Color,
+  testTag: String
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable { onCheckedChange(!checked) }
+      .padding(vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = accent.copy(alpha = 0.14f),
+      modifier = Modifier.size(40.dp)
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = accent,
+          modifier = Modifier.size(20.dp)
+        )
+      }
+    }
+    Spacer(modifier = Modifier.width(12.dp))
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onBackground
+      )
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+    }
+    Spacer(modifier = Modifier.width(8.dp))
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      modifier = Modifier.testTag(testTag)
+    )
+  }
+}
+
+@Composable
+private fun DnsLogRow(entry: DnsLogEntry) {
+  val vpnColors = LocalVpnColors.current
+  val isBlocked = entry.action != DnsAction.ALLOWED
+  val badgeColor = if (isBlocked) vpnColors.dangerCrimson else vpnColors.protectedGreen
+  val badgeLabel = when (entry.action) {
+    DnsAction.ALLOWED -> "ALLOWED"
+    DnsAction.BLOCKED_MALWARE -> "MALWARE"
+    DnsAction.BLOCKED_PHISHING -> "PHISHING"
+    DnsAction.BLOCKED_TRACKER -> "TRACKER"
+  }
+  val timeText = remember(entry.timestampMs) {
+    SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(entry.timestampMs))
+  }
+
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = MaterialTheme.shapes.small,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(
+      1.dp,
+      if (isBlocked) vpnColors.dangerCrimson.copy(alpha = 0.35f)
+      else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+    )
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = entry.domain,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onBackground,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        Text(
+          text = "$timeText • via ${entry.resolverIp}",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+      Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = badgeColor.copy(alpha = 0.16f)
+      ) {
+        Text(
+          text = badgeLabel,
+          style = MaterialTheme.typography.labelSmall,
+          color = badgeColor,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+      }
+    }
+  }
+}
