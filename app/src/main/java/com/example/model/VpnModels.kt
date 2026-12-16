@@ -9,6 +9,7 @@ enum class VpnConnectionState {
 }
 
 enum class AppDesignTheme(val id: String, val displayName: String) {
+  PREMIUM_NEON("premium_neon", "TANMAY Neon"),
   OBSIDIAN_EMERALD("obsidian_emerald", "Obsidian Emerald"),
   CYBER_COBALT("cyber_cobalt", "Cyber Cobalt"),
   TACTICAL_AMBER("tactical_amber", "Tactical Gold"),
@@ -229,7 +230,7 @@ data class VpnSettingsState(
   val favoriteServerIds: Set<String> = setOf("in-mum-01", "us-sjc-01", "nl-ams-01"),
   val bypassedPackages: Set<String> = emptySet(),
   val customBlockedDomains: Set<String> = emptySet(),
-  val designTheme: AppDesignTheme = AppDesignTheme.OBSIDIAN_EMERALD,
+  val designTheme: AppDesignTheme = AppDesignTheme.PREMIUM_NEON,
   val subscriptionTier: SubscriptionTier = SubscriptionTier.FREE,
   val billingCycle: BillingCycle = BillingCycle.MONTHLY
 )

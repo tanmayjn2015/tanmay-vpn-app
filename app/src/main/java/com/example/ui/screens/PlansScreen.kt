@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,14 +21,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.WorkspacePremium
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -34,32 +35,39 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.billing.PlayBillingUiState
 import com.example.model.BillingCycle
 import com.example.model.SubscriptionTier
+import com.example.ui.components.NeonGlassCard
+import com.example.ui.components.NeonGradientButton
 import com.example.ui.theme.LocalVpnColors
 
 @Composable
 fun PlansScreen(
   currentTier: SubscriptionTier,
   billingCycle: BillingCycle,
+  billingState: PlayBillingUiState,
   onSelectBillingCycle: (BillingCycle) -> Unit,
-  onActivatePlan: (SubscriptionTier) -> Unit,
+  onBuyViaGooglePlay: (SubscriptionTier) -> Unit,
+  onRestorePurchases: () -> Unit,
+  onManagePlaySubscriptions: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val vpnColors = LocalVpnColors.current
-  var pendingPlanConfirmation by remember { mutableStateOf<SubscriptionTier?>(null) }
 
   Box(
     modifier = modifier.fillMaxSize(),
@@ -72,13 +80,13 @@ fun PlansScreen(
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-      // Header + Billing Toggle
+      // Header + Neon Logo + Billing Toggle + Google Play Store Status
       item {
-        Card(
+        NeonGlassCard(
           modifier = Modifier.fillMaxWidth(),
           shape = MaterialTheme.shapes.large,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          glowAccent = vpnColors.telemetryCyan,
+          secondaryAccent = vpnColors.accentMagenta
         ) {
           Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -86,18 +94,44 @@ fun PlansScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically
             ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = "TANMAY VPN Plans",
-                  style = MaterialTheme.typography.headlineSmall,
-                  color = MaterialTheme.colorScheme.onBackground
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+              ) {
+                Image(
+                  painter = painterResource(id = R.drawable.img_tanmay_neon_logo),
+                  contentDescription = "TANMAY VPN Neon Shield Logo",
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier
+                    .size(46.dp)
+                    .shadow(
+                      elevation = 8.dp,
+                      shape = RoundedCornerShape(12.dp),
+                      ambientColor = vpnColors.telemetryCyan,
+                      spotColor = vpnColors.accentMagenta
+                    )
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(
+                      width = 1.5.dp,
+                      brush = Brush.linearGradient(
+                        listOf(vpnColors.telemetryCyan, vpnColors.protectedGreen, vpnColors.accentMagenta)
+                      ),
+                      shape = RoundedCornerShape(12.dp)
+                    )
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                  text = "Free everyday protection or Paid high-speed global tiers.",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                  Text(
+                    text = "TANMAY VPN Plans",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground
+                  )
+                  Text(
+                    text = stringResource(R.string.app_tagline),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = vpnColors.telemetryCyan
+                  )
+                }
               }
               Surface(
                 shape = RoundedCornerShape(50),
@@ -112,8 +146,82 @@ fun PlansScreen(
                 )
               }
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+              text = "Free everyday shield or upgrade via Google Play Store.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Google Play connection badge
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = if (billingState.isPlayStoreConnected) {
+                vpnColors.telemetryCyanContainer.copy(alpha = 0.5f)
+              } else {
+                vpnColors.warningAmberContainer.copy(alpha = 0.45f)
+              },
+              border = BorderStroke(
+                1.dp,
+                if (billingState.isPlayStoreConnected) {
+                  vpnColors.telemetryCyan.copy(alpha = 0.4f)
+                } else {
+                  vpnColors.warningAmber.copy(alpha = 0.4f)
+                }
+              )
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.ShoppingBag,
+                    contentDescription = null,
+                    tint = if (billingState.isPlayStoreConnected) vpnColors.telemetryCyan else vpnColors.warningAmber,
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Text(
+                    text = if (billingState.isPlayStoreConnected) {
+                      "Google Play Billing Connected"
+                    } else {
+                      "Google Play Store Status"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                  )
+                }
+                if (!billingState.statusMessage.isNullOrBlank()) {
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Text(
+                    text = billingState.statusMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+                if (billingState.hasPendingPurchase) {
+                  Spacer(modifier = Modifier.height(6.dp))
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                      imageVector = Icons.Rounded.HourglassTop,
+                      contentDescription = null,
+                      tint = vpnColors.warningAmber,
+                      modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                      text = "Pending Google Play payment confirmation.",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = vpnColors.warningAmber
+                    )
+                  }
+                }
+              }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -140,11 +248,48 @@ fun PlansScreen(
                 )
               }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+              OutlinedButton(
+                onClick = onRestorePurchases,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("restore_play_purchases_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Refresh,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Restore Purchases")
+              }
+
+              OutlinedButton(
+                onClick = onManagePlaySubscriptions,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("manage_play_subs_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.OpenInNew,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Play Store Subs")
+              }
+            }
           }
         }
       }
 
-      // Plan Cards: Free, Pro (Paid), Ultra (Paid)
+      // Plan Cards: Free, Pro (Google Play), Ultra (Google Play)
       items(SubscriptionTier.entries) { tier ->
         val isActive = currentTier == tier
         val accentColor: Color = when (tier) {
@@ -152,70 +297,72 @@ fun PlansScreen(
           SubscriptionTier.PRO -> vpnColors.protectedGreen
           SubscriptionTier.ULTRA -> vpnColors.warningAmber
         }
-        val priceText = if (billingCycle == BillingCycle.ANNUAL) {
-          tier.annualPrice
-        } else {
-          tier.monthlyPrice
+
+        val liveOfferPrice = when (tier) {
+          SubscriptionTier.FREE -> "$0"
+          SubscriptionTier.PRO -> if (billingCycle == BillingCycle.ANNUAL) {
+            billingState.proAnnualOffer?.formattedPrice?.let { "$it/yr" } ?: tier.annualPrice
+          } else {
+            billingState.proMonthlyOffer?.formattedPrice?.let { "$it/mo" } ?: tier.monthlyPrice
+          }
+          SubscriptionTier.ULTRA -> if (billingCycle == BillingCycle.ANNUAL) {
+            billingState.ultraAnnualOffer?.formattedPrice?.let { "$it/yr" } ?: tier.annualPrice
+          } else {
+            billingState.ultraMonthlyOffer?.formattedPrice?.let { "$it/mo" } ?: tier.monthlyPrice
+          }
         }
 
-        Card(
+        NeonGlassCard(
           modifier = Modifier
             .fillMaxWidth()
             .testTag("plan_card_${tier.id}"),
           shape = MaterialTheme.shapes.large,
-          colors = CardDefaults.cardColors(
-            containerColor = if (isActive) MaterialTheme.colorScheme.surfaceContainerHigh
-            else MaterialTheme.colorScheme.surface
-          ),
-          border = BorderStroke(
-            width = if (isActive || tier == SubscriptionTier.PRO) 1.5.dp else 1.dp,
-            color = if (isActive) accentColor else accentColor.copy(alpha = 0.45f)
-          )
+          glowAccent = accentColor,
+          secondaryAccent = when (tier) {
+            SubscriptionTier.FREE -> vpnColors.electricBlue
+            SubscriptionTier.PRO -> vpnColors.telemetryCyan
+            SubscriptionTier.ULTRA -> vpnColors.accentMagenta
+          },
+          borderWidth = if (isActive || tier == SubscriptionTier.PRO) 1.5.dp else 1.dp
         ) {
           Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                  imageVector = when (tier) {
-                    SubscriptionTier.FREE -> Icons.Rounded.Shield
-                    SubscriptionTier.PRO -> Icons.Rounded.Star
-                    SubscriptionTier.ULTRA -> Icons.Rounded.WorkspacePremium
-                  },
-                  contentDescription = null,
-                  tint = accentColor,
-                  modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                      text = tier.displayName,
-                      style = MaterialTheme.typography.titleLarge,
-                      color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                      shape = RoundedCornerShape(6.dp),
-                      color = accentColor.copy(alpha = 0.16f)
-                    ) {
-                      Text(
-                        text = if (tier == SubscriptionTier.FREE) "FREE PLAN" else "PAID • ${tier.badgeLabel}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                      )
-                    }
-                  }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = when (tier) {
+                  SubscriptionTier.FREE -> Icons.Rounded.Shield
+                  SubscriptionTier.PRO -> Icons.Rounded.Star
+                  SubscriptionTier.ULTRA -> Icons.Rounded.WorkspacePremium
+                },
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(24.dp)
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                   Text(
-                    text = tier.tagline,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = tier.displayName,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
                   )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = accentColor.copy(alpha = 0.16f)
+                  ) {
+                    Text(
+                      text = if (tier == SubscriptionTier.FREE) "FREE PLAN" else "GOOGLE PLAY • ${tier.badgeLabel}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = accentColor,
+                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                  }
                 }
+                Text(
+                  text = tier.tagline,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
               }
             }
 
@@ -226,7 +373,7 @@ fun PlansScreen(
               horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
               Text(
-                text = priceText,
+                text = liveOfferPrice,
                 style = MaterialTheme.typography.displayMedium,
                 fontWeight = FontWeight.Bold,
                 color = accentColor
@@ -286,24 +433,40 @@ fun PlansScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Current Active Plan")
               }
-            } else {
-              Button(
-                onClick = { pendingPlanConfirmation = tier },
+            } else if (tier == SubscriptionTier.FREE) {
+              OutlinedButton(
+                onClick = onManagePlaySubscriptions,
                 modifier = Modifier
                   .fillMaxWidth()
-                  .testTag("select_plan_btn_${tier.id}"),
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = accentColor,
-                  contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                  .testTag("manage_downgrade_free_btn")
               ) {
+                Text("Manage Subscription in Google Play")
+              }
+            } else {
+              val buttonGradient = when (tier) {
+                SubscriptionTier.PRO -> listOf(vpnColors.telemetryCyan, vpnColors.electricBlue)
+                SubscriptionTier.ULTRA -> listOf(vpnColors.electricBlue, vpnColors.accentMagenta)
+                SubscriptionTier.FREE -> listOf(vpnColors.telemetryCyan, vpnColors.protectedGreen)
+              }
+              NeonGradientButton(
+                onClick = { onBuyViaGooglePlay(tier) },
+                gradientColors = buttonGradient,
+                glowColor = accentColor,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("buy_google_play_btn_${tier.id}")
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.ShoppingBag,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onBackground,
+                  modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                  text = if (tier == SubscriptionTier.FREE) {
-                    "Switch to Free Plan"
-                  } else {
-                    "Activate ${tier.displayName} ($priceText)"
-                  },
-                  style = MaterialTheme.typography.labelLarge
+                  text = "Buy on Google Play ($liveOfferPrice)",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onBackground
                 )
               }
             }
@@ -313,46 +476,5 @@ fun PlansScreen(
 
       item { Spacer(modifier = Modifier.height(10.dp)) }
     }
-  }
-
-  pendingPlanConfirmation?.let { chosenTier ->
-    val price = if (billingCycle == BillingCycle.ANNUAL) chosenTier.annualPrice else chosenTier.monthlyPrice
-    AlertDialog(
-      onDismissRequest = { pendingPlanConfirmation = null },
-      title = {
-        Text(
-          text = if (chosenTier == SubscriptionTier.FREE) {
-            "Switch to Free Shield"
-          } else {
-            "Activate ${chosenTier.displayName}"
-          }
-        )
-      },
-      text = {
-        Text(
-          text = if (chosenTier == SubscriptionTier.FREE) {
-            "You will keep unlimited local DNS Threat Shield, Wi-Fi Security Audit, and 4 Free global VPN servers."
-          } else {
-            "Unlock ${chosenTier.displayName} ($price) immediately on this device, including premium servers, high-speed protocols, and full security controls."
-          }
-        )
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            onActivatePlan(chosenTier)
-            pendingPlanConfirmation = null
-          },
-          modifier = Modifier.testTag("confirm_plan_button")
-        ) {
-          Text("Confirm")
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { pendingPlanConfirmation = null }) {
-          Text("Cancel")
-        }
-      }
-    )
   }
 }

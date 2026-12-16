@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">TANMAY VPN APP</string>
+    <string name="app_tagline">Secure • Private • Unlimited</string>
     <string name="vpn_channel_name">TANMAY VPN Tunnel Status</string>
     <string name="vpn_channel_description">Persistent status notification while the encrypted VPN &amp; DNS security tunnel is active.</string>
     <string name="vpn_notif_title_connected">TANMAY VPN Active</string>

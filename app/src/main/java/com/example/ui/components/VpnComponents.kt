@@ -13,13 +13,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,11 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -57,9 +64,127 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.VpnConnectionState
 import com.example.ui.theme.LocalVpnColors
+
+@Composable
+fun NeonGlassCard(
+  modifier: Modifier = Modifier,
+  shape: Shape = MaterialTheme.shapes.medium,
+  glowAccent: Color = LocalVpnColors.current.telemetryCyan,
+  secondaryAccent: Color = LocalVpnColors.current.accentMagenta,
+  borderWidth: Dp = 1.dp,
+  onClick: (() -> Unit)? = null,
+  content: @Composable ColumnScope.() -> Unit
+) {
+  val vpnColors = LocalVpnColors.current
+  val glassBase = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+  val glassSheen = Brush.linearGradient(
+    colors = listOf(
+      glowAccent.copy(alpha = 0.11f),
+      MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.38f),
+      secondaryAccent.copy(alpha = 0.07f)
+    )
+  )
+  val borderBrush = Brush.linearGradient(
+    colors = listOf(
+      glowAccent.copy(alpha = 0.65f),
+      vpnColors.electricBlue.copy(alpha = 0.45f),
+      secondaryAccent.copy(alpha = 0.55f)
+    )
+  )
+
+  val clickableModifier = if (onClick != null) {
+    Modifier.clickable(onClick = onClick)
+  } else {
+    Modifier
+  }
+
+  Surface(
+    modifier = modifier
+      .shadow(
+        elevation = 10.dp,
+        shape = shape,
+        ambientColor = glowAccent.copy(alpha = 0.25f),
+        spotColor = secondaryAccent.copy(alpha = 0.22f)
+      )
+      .clip(shape)
+      .then(clickableModifier),
+    shape = shape,
+    color = glassBase,
+    border = BorderStroke(borderWidth, borderBrush)
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .background(glassSheen),
+      content = content
+    )
+  }
+}
+
+@Composable
+fun NeonGradientButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  gradientColors: List<Color>? = null,
+  glowColor: Color = LocalVpnColors.current.telemetryCyan,
+  contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+  shape: Shape = RoundedCornerShape(14.dp),
+  content: @Composable RowScope.() -> Unit
+) {
+  val vpnColors = LocalVpnColors.current
+  val colors = gradientColors ?: listOf(
+    vpnColors.telemetryCyan,
+    vpnColors.electricBlue,
+    vpnColors.accentMagenta
+  )
+  val activeBrush = if (enabled) {
+    Brush.horizontalGradient(colors = colors)
+  } else {
+    Brush.horizontalGradient(
+      colors = colors.map { it.copy(alpha = 0.35f) }
+    )
+  }
+  val rimBrush = Brush.horizontalGradient(
+    colors = listOf(
+      MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 0.55f else 0.2f),
+      glowColor.copy(alpha = if (enabled) 0.75f else 0.25f)
+    )
+  )
+
+  Box(
+    modifier = modifier
+      .defaultMinSize(minHeight = 48.dp)
+      .shadow(
+        elevation = if (enabled) 14.dp else 0.dp,
+        shape = shape,
+        ambientColor = glowColor.copy(alpha = 0.55f),
+        spotColor = vpnColors.accentMagenta.copy(alpha = 0.45f)
+      )
+      .clip(shape)
+      .background(activeBrush)
+      .border(width = 1.dp, brush = rimBrush, shape = shape)
+      .clickable(
+        enabled = enabled,
+        role = Role.Button,
+        interactionSource = remember { MutableInteractionSource() },
+        indication = androidx.compose.material3.ripple(color = MaterialTheme.colorScheme.onBackground),
+        onClick = onClick
+      )
+      .padding(contentPadding),
+    contentAlignment = Alignment.Center
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+      content = content
+    )
+  }
+}
 
 @Composable
 fun CyberPowerOrb(
@@ -99,7 +224,7 @@ fun CyberPowerOrb(
       VpnConnectionState.CONNECTED -> vpnColors.protectedGreen
       VpnConnectionState.CONNECTING, VpnConnectionState.DISCONNECTING -> vpnColors.telemetryCyan
       VpnConnectionState.ERROR -> vpnColors.dangerCrimson
-      VpnConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.onSurfaceVariant
+      VpnConnectionState.DISCONNECTED -> vpnColors.telemetryCyan
     },
     animationSpec = tween(300),
     label = "accent_color"
@@ -120,23 +245,39 @@ fun CyberPowerOrb(
 
   Box(
     modifier = modifier
-      .size(210.dp)
+      .size(214.dp)
       .scale(orbScale)
       .testTag("vpn_power_button")
       .semantics { contentDescription = actionLabel },
     contentAlignment = Alignment.Center
   ) {
-    // Animated sonar rings & rotating security arc
+    // Animated sonar rings, ambient neon glow & rotating security arc
     Canvas(modifier = Modifier.fillMaxSize()) {
       val center = Offset(size.width / 2f, size.height / 2f)
       val baseRadius = size.minDimension * 0.34f
       val maxPulseRadius = size.minDimension * 0.49f
 
+      // Ambient neon halo behind orb
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            accentColor.copy(alpha = if (connectionState == VpnConnectionState.CONNECTED) 0.28f else 0.14f),
+            vpnColors.electricBlue.copy(alpha = 0.12f),
+            vpnColors.accentMagenta.copy(alpha = 0.05f),
+            Color.Transparent
+          ),
+          center = center,
+          radius = maxPulseRadius
+        ),
+        radius = maxPulseRadius,
+        center = center
+      )
+
       if (connectionState == VpnConnectionState.CONNECTED ||
         connectionState == VpnConnectionState.CONNECTING
       ) {
         val r1 = baseRadius + (maxPulseRadius - baseRadius) * pulseProgress
-        val a1 = (1f - pulseProgress) * 0.45f
+        val a1 = (1f - pulseProgress) * 0.55f
         drawCircle(
           color = accentColor.copy(alpha = a1),
           radius = r1,
@@ -146,58 +287,78 @@ fun CyberPowerOrb(
 
         val p2 = (pulseProgress + 0.5f) % 1f
         val r2 = baseRadius + (maxPulseRadius - baseRadius) * p2
-        val a2 = (1f - p2) * 0.35f
+        val a2 = (1f - p2) * 0.42f
         drawCircle(
-          color = accentColor.copy(alpha = a2),
+          color = vpnColors.accentMagenta.copy(alpha = a2),
           radius = r2,
           center = center,
           style = Stroke(width = 1.5.dp.toPx())
         )
       }
 
-      // Outer static metallic track
+      // Outer static neon track
       drawCircle(
-        color = accentColor.copy(alpha = 0.22f),
+        color = accentColor.copy(alpha = 0.28f),
         radius = size.minDimension * 0.40f,
         center = center,
         style = Stroke(width = 3.dp.toPx())
       )
 
-      // Rotating arc when connecting or connected
-      if (connectionState != VpnConnectionState.DISCONNECTED) {
-        val arcRadius = size.minDimension * 0.40f
-        drawArc(
-          brush = Brush.sweepGradient(
-            colors = listOf(
-              Color.Transparent,
-              accentColor,
-              vpnColors.telemetryCyan,
-              Color.Transparent
-            ),
-            center = center
+      // Rotating multi-neon arc when connecting, connected, or idle subtle scan
+      val arcRadius = size.minDimension * 0.40f
+      drawArc(
+        brush = Brush.sweepGradient(
+          colors = listOf(
+            Color.Transparent,
+            vpnColors.telemetryCyan,
+            accentColor,
+            vpnColors.accentMagenta,
+            Color.Transparent
           ),
-          startAngle = sweepRotation,
-          sweepAngle = if (connectionState == VpnConnectionState.CONNECTING) 140f else 240f,
-          useCenter = false,
-          topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
-          size = Size(arcRadius * 2f, arcRadius * 2f),
-          style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+          center = center
+        ),
+        startAngle = sweepRotation,
+        sweepAngle = when (connectionState) {
+          VpnConnectionState.CONNECTING -> 160f
+          VpnConnectionState.CONNECTED -> 260f
+          else -> 95f
+        },
+        useCenter = false,
+        topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+        size = Size(arcRadius * 2f, arcRadius * 2f),
+        style = Stroke(
+          width = if (connectionState == VpnConnectionState.DISCONNECTED) 2.5.dp.toPx() else 4.dp.toPx(),
+          cap = StrokeCap.Round
         )
-      }
+      )
     }
 
-    // Core tappable shield button
+    // Core tappable shield button with neon gradient rim
     val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val innerGlow = Brush.radialGradient(
       colors = listOf(
-        accentColor.copy(alpha = if (connectionState == VpnConnectionState.CONNECTED) 0.24f else 0.08f),
+        accentColor.copy(alpha = if (connectionState == VpnConnectionState.CONNECTED) 0.28f else 0.14f),
+        vpnColors.electricBlue.copy(alpha = 0.10f),
         surfaceColor
       )
+    )
+    val rimGradient = Brush.linearGradient(
+      colors = if (connectionState == VpnConnectionState.CONNECTED) {
+        listOf(vpnColors.protectedGreen, vpnColors.telemetryCyan, vpnColors.accentMagenta)
+      } else {
+        listOf(vpnColors.telemetryCyan, vpnColors.electricBlue, vpnColors.accentMagenta)
+      }
     )
 
     Surface(
       modifier = Modifier
-        .size(136.dp)
+        .size(138.dp)
+        .shadow(
+          elevation = 18.dp,
+          shape = CircleShape,
+          ambientColor = accentColor.copy(alpha = 0.55f),
+          spotColor = vpnColors.accentMagenta.copy(alpha = 0.45f)
+        )
         .clip(CircleShape)
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
@@ -210,10 +371,9 @@ fun CyberPowerOrb(
       shape = CircleShape,
       color = Color.Transparent,
       border = BorderStroke(
-        width = 1.5.dp,
-        color = accentColor.copy(alpha = if (connectionState == VpnConnectionState.CONNECTED) 0.85f else 0.35f)
-      ),
-      shadowElevation = 12.dp
+        width = if (connectionState == VpnConnectionState.CONNECTED) 2.dp else 1.5.dp,
+        brush = rimGradient
+      )
     ) {
       Box(
         modifier = Modifier

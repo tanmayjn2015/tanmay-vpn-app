@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,17 +29,13 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,12 +51,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +71,8 @@ import com.example.model.VpnTelemetry
 import com.example.ui.components.BandwidthSparklineChart
 import com.example.ui.components.CyberPowerOrb
 import com.example.ui.components.CyberRouteMapCanvas
+import com.example.ui.components.NeonGlassCard
+import com.example.ui.components.NeonGradientButton
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatBytes
 import com.example.ui.components.formatDuration
@@ -134,26 +135,23 @@ fun ShieldDashboardScreen(
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-      // Hero Tactical Orb & Globe Card
+      // Hero Tactical Orb & Neon Brand Card
       item {
-        Card(
+        NeonGlassCard(
           modifier = Modifier.fillMaxWidth(),
           shape = MaterialTheme.shapes.large,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(
-            1.dp,
-            if (isConnected) vpnColors.protectedGreen.copy(alpha = 0.4f)
-            else MaterialTheme.colorScheme.outline
-          )
+          glowAccent = if (isConnected) vpnColors.protectedGreen else vpnColors.telemetryCyan,
+          secondaryAccent = vpnColors.accentMagenta,
+          borderWidth = if (isConnected) 1.5.dp else 1.dp
         ) {
           Box(modifier = Modifier.fillMaxWidth()) {
             Image(
-              painter = painterResource(id = R.drawable.img_cyber_globe_bg),
-              contentDescription = "Global VPN encrypted mesh background",
+              painter = painterResource(id = R.drawable.img_tanmay_neon_logo),
+              contentDescription = "TANMAY VPN neon shield backdrop",
               contentScale = ContentScale.Crop,
               modifier = Modifier
                 .matchParentSize()
-                .alpha(if (isConnected) 0.34f else 0.18f)
+                .alpha(if (isConnected) 0.22f else 0.14f)
             )
             Box(
               modifier = Modifier
@@ -161,9 +159,9 @@ fun ShieldDashboardScreen(
                 .background(
                   Brush.verticalGradient(
                     colors = listOf(
-                      MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
-                      MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                      MaterialTheme.colorScheme.surface
+                      MaterialTheme.colorScheme.background.copy(alpha = 0.62f),
+                      MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
+                      MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
                     )
                   )
                 )
@@ -180,36 +178,70 @@ fun ShieldDashboardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
               ) {
-                Column {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                      text = "TANMAY VPN",
-                      style = MaterialTheme.typography.titleLarge,
-                      color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                      shape = RoundedCornerShape(6.dp),
-                      color = vpnColors.telemetryCyanContainer,
-                      border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.45f)),
-                      modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenPlans)
-                        .testTag("dashboard_plan_badge")
-                    ) {
-                      Text(
-                        text = settings.subscriptionTier.badgeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = vpnColors.telemetryCyan,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.weight(1f)
+                ) {
+                  Image(
+                    painter = painterResource(id = R.drawable.img_tanmay_neon_logo),
+                    contentDescription = "TANMAY VPN Neon Shield Logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                      .size(48.dp)
+                      .shadow(
+                        elevation = 10.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        ambientColor = vpnColors.telemetryCyan,
+                        spotColor = vpnColors.accentMagenta
                       )
-                    }
-                  }
-                  Text(
-                    text = settings.protocol.displayName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = vpnColors.telemetryCyan
+                      .clip(RoundedCornerShape(14.dp))
+                      .border(
+                        width = 1.5.dp,
+                        brush = Brush.linearGradient(
+                          listOf(vpnColors.telemetryCyan, vpnColors.protectedGreen, vpnColors.accentMagenta)
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                      )
                   )
+                  Spacer(modifier = Modifier.width(12.dp))
+                  Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Text(
+                        text = "TANMAY VPN",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                      Spacer(modifier = Modifier.width(8.dp))
+                      Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = vpnColors.telemetryCyanContainer,
+                        border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                          .clip(RoundedCornerShape(6.dp))
+                          .clickable(onClick = onOpenPlans)
+                          .testTag("dashboard_plan_badge")
+                      ) {
+                        Text(
+                          text = settings.subscriptionTier.badgeLabel,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = vpnColors.telemetryCyan,
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                      }
+                    }
+                    Text(
+                      text = stringResource(R.string.app_tagline),
+                      style = MaterialTheme.typography.labelMedium,
+                      color = vpnColors.telemetryCyan
+                    )
+                    Text(
+                      text = settings.protocol.displayName,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
                 }
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
@@ -217,8 +249,8 @@ fun ShieldDashboardScreen(
                 ) {
                   Surface(
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.45f)),
                     modifier = Modifier
                       .clip(RoundedCornerShape(50))
                       .clickable(onClick = onCycleTheme)
@@ -233,18 +265,26 @@ fun ShieldDashboardScreen(
                         .size(18.dp)
                     )
                   }
-                  StatusPillBadge(
-                    text = when (connectionState) {
-                      VpnConnectionState.CONNECTED -> "TUNNEL SECURED"
-                      VpnConnectionState.CONNECTING -> "HANDSHAKE..."
-                      VpnConnectionState.DISCONNECTING -> "CLOSING..."
-                      VpnConnectionState.ERROR -> "TUNNEL ERROR"
-                      VpnConnectionState.DISCONNECTED -> "UNPROTECTED"
-                    },
-                    accentColor = statusColor,
-                    containerColor = statusContainer
-                  )
                 }
+              }
+
+              Spacer(modifier = Modifier.height(10.dp))
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+              ) {
+                StatusPillBadge(
+                  text = when (connectionState) {
+                    VpnConnectionState.CONNECTED -> "TUNNEL SECURED"
+                    VpnConnectionState.CONNECTING -> "HANDSHAKE..."
+                    VpnConnectionState.DISCONNECTING -> "CLOSING..."
+                    VpnConnectionState.ERROR -> "TUNNEL ERROR"
+                    VpnConnectionState.DISCONNECTED -> "UNPROTECTED"
+                  },
+                  accentColor = statusColor,
+                  containerColor = statusContainer
+                )
               }
 
               Spacer(modifier = Modifier.height(10.dp))
@@ -360,17 +400,16 @@ fun ShieldDashboardScreen(
         }
       }
 
-      // Selected Server Node Card + Fastest Button
+      // Selected Server Node Card + Glowing Fastest Button
       item {
-        Card(
+        NeonGlassCard(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onOpenServers)
             .testTag("dashboard_server_selector"),
           shape = MaterialTheme.shapes.medium,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          glowAccent = vpnColors.telemetryCyan,
+          secondaryAccent = vpnColors.electricBlue,
+          onClick = onOpenServers
         ) {
           Row(
             modifier = Modifier
@@ -401,18 +440,25 @@ fun ShieldDashboardScreen(
                 overflow = TextOverflow.Ellipsis
               )
             }
-            FilledTonalButton(
+            NeonGradientButton(
               onClick = onQuickestServer,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+              gradientColors = listOf(vpnColors.telemetryCyan, vpnColors.electricBlue),
+              glowColor = vpnColors.telemetryCyan,
               modifier = Modifier.testTag("quickest_server_button")
             ) {
               Icon(
                 imageVector = Icons.Rounded.Bolt,
                 contentDescription = "Fastest node",
+                tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(16.dp)
               )
               Spacer(modifier = Modifier.width(4.dp))
-              Text("Fastest", style = MaterialTheme.typography.labelLarge)
+              Text(
+                text = "Fastest",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimary
+              )
             }
             Spacer(modifier = Modifier.width(4.dp))
             Icon(
@@ -426,11 +472,11 @@ fun ShieldDashboardScreen(
 
       // Live Telemetry & Sparkline Card
       item {
-        Card(
+        NeonGlassCard(
           modifier = Modifier.fillMaxWidth(),
           shape = MaterialTheme.shapes.medium,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          glowAccent = vpnColors.protectedGreen,
+          secondaryAccent = vpnColors.telemetryCyan
         ) {
           Column(
             modifier = Modifier
@@ -515,11 +561,11 @@ fun ShieldDashboardScreen(
 
       // Quick Security Guards Strip
       item {
-        Card(
+        NeonGlassCard(
           modifier = Modifier.fillMaxWidth(),
           shape = MaterialTheme.shapes.medium,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          glowAccent = vpnColors.protectedGreen,
+          secondaryAccent = vpnColors.accentMagenta
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -591,20 +637,14 @@ fun ShieldDashboardScreen(
       // Live Network Security Audit Card
       item {
         val auditAlert = !isConnected || networkAudit.hasCaptivePortal
-        Surface(
+        NeonGlassCard(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onOpenSecurity)
             .testTag("network_audit_banner"),
           shape = MaterialTheme.shapes.medium,
-          color = if (auditAlert) vpnColors.warningAmberContainer.copy(alpha = 0.55f)
-          else vpnColors.protectedGreenContainer.copy(alpha = 0.5f),
-          border = BorderStroke(
-            1.dp,
-            if (auditAlert) vpnColors.warningAmber.copy(alpha = 0.45f)
-            else vpnColors.protectedGreen.copy(alpha = 0.45f)
-          )
+          glowAccent = if (auditAlert) vpnColors.warningAmber else vpnColors.protectedGreen,
+          secondaryAccent = vpnColors.telemetryCyan,
+          onClick = onOpenSecurity
         ) {
           Row(
             modifier = Modifier.padding(14.dp),
@@ -628,12 +668,18 @@ fun ShieldDashboardScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
             }
-            FilledTonalButton(
+            NeonGradientButton(
               onClick = onRepairWifi,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+              gradientColors = listOf(vpnColors.electricBlue, vpnColors.accentMagenta),
+              glowColor = vpnColors.accentMagenta,
               modifier = Modifier.testTag("repair_wifi_button")
             ) {
-              Text("Fix Wi-Fi", style = MaterialTheme.typography.labelLarge)
+              Text(
+                text = "Fix Wi-Fi",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onBackground
+              )
             }
           }
         }

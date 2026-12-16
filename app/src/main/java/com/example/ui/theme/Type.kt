@@ -8,6 +8,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+val OrbitronFontFamily = FontFamily(
+  Font(R.font.orbitron, FontWeight.Normal),
+  Font(R.font.orbitron, FontWeight.Medium),
+  Font(R.font.orbitron, FontWeight.SemiBold),
+  Font(R.font.orbitron, FontWeight.Bold)
+)
+
 val SpaceGroteskFontFamily = FontFamily(
   Font(R.font.space_grotesk, FontWeight.Normal),
   Font(R.font.space_grotesk, FontWeight.Medium),
@@ -30,33 +37,34 @@ val JetBrainsMonoFontFamily = FontFamily(
 
 val TanmayVpnTypography = Typography(
   displayMedium = TextStyle(
-    fontFamily = SpaceGroteskFontFamily,
+    fontFamily = OrbitronFontFamily,
     fontWeight = FontWeight.Bold,
-    fontSize = 32.sp,
-    lineHeight = 38.sp,
-    letterSpacing = (-0.5).sp
+    fontSize = 30.sp,
+    lineHeight = 36.sp,
+    letterSpacing = 0.5.sp
   ),
   headlineMedium = TextStyle(
-    fontFamily = SpaceGroteskFontFamily,
+    fontFamily = OrbitronFontFamily,
     fontWeight = FontWeight.Bold,
-    fontSize = 24.sp,
-    lineHeight = 30.sp,
-    letterSpacing = (-0.25).sp
+    fontSize = 22.sp,
+    lineHeight = 28.sp,
+    letterSpacing = 0.4.sp
   ),
   headlineSmall = TextStyle(
-    fontFamily = SpaceGroteskFontFamily,
+    fontFamily = OrbitronFontFamily,
     fontWeight = FontWeight.SemiBold,
-    fontSize = 20.sp,
-    lineHeight = 26.sp
+    fontSize = 18.sp,
+    lineHeight = 24.sp,
+    letterSpacing = 0.3.sp
   ),
   titleLarge = TextStyle(
     fontFamily = SpaceGroteskFontFamily,
-    fontWeight = FontWeight.SemiBold,
+    fontWeight = FontWeight.Bold,
     fontSize = 18.sp,
     lineHeight = 24.sp
   ),
   titleMedium = TextStyle(
-    fontFamily = InterFontFamily,
+    fontFamily = SpaceGroteskFontFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 15.sp,
     lineHeight = 20.sp,
@@ -75,11 +83,11 @@ val TanmayVpnTypography = Typography(
     lineHeight = 18.sp
   ),
   labelLarge = TextStyle(
-    fontFamily = InterFontFamily,
+    fontFamily = SpaceGroteskFontFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 13.sp,
     lineHeight = 18.sp,
-    letterSpacing = 0.2.sp
+    letterSpacing = 0.3.sp
   ),
   labelMedium = TextStyle(
     fontFamily = JetBrainsMonoFontFamily,

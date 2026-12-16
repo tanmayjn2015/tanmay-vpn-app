@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,6 +78,8 @@ import com.example.model.NetworkSecurityAudit
 import com.example.model.SubscriptionTier
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
+import com.example.ui.components.NeonGlassCard
+import com.example.ui.components.NeonGradientButton
 import com.example.ui.components.SecurityScoreGauge
 import com.example.ui.theme.LocalVpnColors
 import java.text.SimpleDateFormat
@@ -135,11 +136,11 @@ fun SecurityCenterScreen(
     ) {
       // Hero Security Vault Score Card
       item {
-        Card(
+        NeonGlassCard(
           modifier = Modifier.fillMaxWidth(),
           shape = MaterialTheme.shapes.large,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          glowAccent = vpnColors.protectedGreen,
+          secondaryAccent = vpnColors.telemetryCyan
         ) {
           Box(modifier = Modifier.fillMaxWidth()) {
             Image(
@@ -226,16 +227,15 @@ fun SecurityCenterScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
               ) {
-                Button(
+                NeonGradientButton(
                   onClick = onRunDiagnostic,
                   enabled = !isRunningDiagnostic,
+                  gradientColors = listOf(vpnColors.telemetryCyan, vpnColors.electricBlue),
+                  glowColor = vpnColors.telemetryCyan,
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                   modifier = Modifier
                     .weight(1f)
-                    .testTag("run_security_audit_button"),
-                  colors = ButtonDefaults.buttonColors(
-                    containerColor = vpnColors.protectedGreen,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                  )
+                    .testTag("run_security_audit_button")
                 ) {
                   if (isRunningDiagnostic) {
                     CircularProgressIndicator(
@@ -247,11 +247,16 @@ fun SecurityCenterScreen(
                     Icon(
                       imageVector = Icons.Rounded.Security,
                       contentDescription = null,
+                      tint = MaterialTheme.colorScheme.onPrimary,
                       modifier = Modifier.size(18.dp)
                     )
                   }
                   Spacer(modifier = Modifier.width(6.dp))
-                  Text("Run Live Audit")
+                  Text(
+                    text = "Run Live Audit",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimary
+                  )
                 }
 
                 OutlinedButton(

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -14,6 +15,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -52,6 +55,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -103,6 +109,8 @@ private val navTabs = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+  private var activeViewModel: VpnViewModel? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge(
@@ -111,11 +119,17 @@ class MainActivity : ComponentActivity() {
     )
     setContent {
       val viewModel: VpnViewModel = viewModel()
+      activeViewModel = viewModel
       val settings by viewModel.settings.collectAsStateWithLifecycle()
       TanmayVpnTheme(designTheme = settings.designTheme) {
         TanmayVpnApp(viewModel = viewModel)
       }
     }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    activeViewModel?.restorePlayPurchases()
   }
 }
 
@@ -144,6 +158,8 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
   val diagnosticResult by viewModel.diagnosticResult.collectAsStateWithLifecycle()
   val isRunningDiagnostic by viewModel.isRunningDiagnostic.collectAsStateWithLifecycle()
   val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
+  val billingState by viewModel.billingState.collectAsStateWithLifecycle()
+  val activity = context as? Activity
 
   val vpnPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.StartActivityForResult()
@@ -208,6 +224,16 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
     }
   }
 
+  fun openPlaySubscriptions() {
+    try {
+      val uri = Uri.parse(
+        "https://play.google.com/store/account/subscriptions?package=${context.packageName}"
+      )
+      context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (_: Exception) {
+    }
+  }
+
   LaunchedEffect(uiNotice) {
     val msg = uiNotice ?: return@LaunchedEffect
     val needsUpgrade = msg.contains("requires", ignoreCase = true) ||
@@ -233,17 +259,51 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
     }
   }
 
-  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+  BoxWithConstraints(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(MaterialTheme.colorScheme.background)
+  ) {
     val useNavRail = maxWidth >= 600.dp
 
+    // Ambient futuristic cybersecurity neon glow backdrop
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            vpnColors.telemetryCyan.copy(alpha = 0.14f),
+            vpnColors.electricBlue.copy(alpha = 0.08f),
+            Color.Transparent
+          ),
+          center = Offset(size.width * 0.18f, size.height * 0.12f),
+          radius = size.maxDimension * 0.55f
+        ),
+        radius = size.maxDimension * 0.55f,
+        center = Offset(size.width * 0.18f, size.height * 0.12f)
+      )
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            vpnColors.accentMagenta.copy(alpha = 0.12f),
+            vpnColors.electricBlue.copy(alpha = 0.06f),
+            Color.Transparent
+          ),
+          center = Offset(size.width * 0.88f, size.height * 0.84f),
+          radius = size.maxDimension * 0.5f
+        ),
+        radius = size.maxDimension * 0.5f,
+        center = Offset(size.width * 0.88f, size.height * 0.84f)
+      )
+    }
+
     Scaffold(
-      containerColor = MaterialTheme.colorScheme.background,
+      containerColor = Color.Transparent,
       contentWindowInsets = WindowInsets.safeDrawing,
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
       bottomBar = {
         if (!useNavRail) {
           NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
             windowInsets = WindowInsets.navigationBars
           ) {
             navTabs.forEach { tab ->
@@ -431,8 +491,15 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
               PlansScreen(
                 currentTier = settings.subscriptionTier,
                 billingCycle = settings.billingCycle,
+                billingState = billingState,
                 onSelectBillingCycle = viewModel::setBillingCycle,
-                onActivatePlan = viewModel::setSubscriptionTier
+                onBuyViaGooglePlay = { tier ->
+                  if (activity != null) {
+                    viewModel.launchPlayPurchase(activity, tier)
+                  }
+                },
+                onRestorePurchases = viewModel::restorePlayPurchases,
+                onManagePlaySubscriptions = { openPlaySubscriptions() }
               )
             }
           }

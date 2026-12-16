@@ -65,7 +65,7 @@ class VpnPreferencesRepository(private val context: Context) {
       customBlockedDomains = prefs[Keys.CUSTOM_BLOCKED_DOMAINS] ?: emptySet(),
       designTheme = prefs[Keys.DESIGN_THEME]?.let { id ->
         AppDesignTheme.entries.firstOrNull { it.id == id }
-      } ?: AppDesignTheme.OBSIDIAN_EMERALD,
+      } ?: AppDesignTheme.PREMIUM_NEON,
       subscriptionTier = prefs[Keys.SUBSCRIPTION_TIER]?.let { id ->
         SubscriptionTier.entries.firstOrNull { it.id == id }
       } ?: SubscriptionTier.FREE,

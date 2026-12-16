@@ -15,15 +15,18 @@ import com.example.model.AppDesignTheme
 
 @Immutable
 data class VpnSemanticColors(
-  val protectedGreen: Color = CyberEmerald,
-  val protectedGreenContainer: Color = CyberEmeraldDark,
-  val telemetryCyan: Color = CyberCyan,
-  val telemetryCyanContainer: Color = CyberCyanDark,
+  val protectedGreen: Color = NeonLime,
+  val protectedGreenContainer: Color = NeonLimeDark,
+  val telemetryCyan: Color = NeonCyan,
+  val telemetryCyanContainer: Color = NeonCyanDark,
+  val accentMagenta: Color = NeonMagenta,
+  val accentMagentaContainer: Color = NeonMagentaDark,
+  val electricBlue: Color = NeonBlue,
   val warningAmber: Color = CyberAmber,
   val warningAmberContainer: Color = CyberAmberDark,
   val dangerCrimson: Color = CyberCrimson,
   val dangerCrimsonContainer: Color = CyberCrimsonDark,
-  val cardBorder: Color = ObsidianOutline,
+  val cardBorder: Color = NeonOutline,
   val textMuted: Color = TextMuted
 )
 
@@ -34,6 +37,8 @@ private fun buildColorScheme(
   primaryContainer: Color,
   secondary: Color,
   secondaryContainer: Color,
+  tertiary: Color,
+  tertiaryContainer: Color,
   background: Color,
   surface: Color,
   surfaceElevated: Color,
@@ -48,18 +53,18 @@ private fun buildColorScheme(
   onSecondary = background,
   secondaryContainer = secondaryContainer,
   onSecondaryContainer = secondary,
-  tertiary = CyberAmber,
+  tertiary = tertiary,
   onTertiary = background,
-  tertiaryContainer = CyberAmberDark,
-  onTertiaryContainer = CyberAmber,
+  tertiaryContainer = tertiaryContainer,
+  onTertiaryContainer = tertiary,
   error = CyberCrimson,
-  onError = TextPrimary,
+  onError = NeonWhite,
   errorContainer = CyberCrimsonDark,
   onErrorContainer = CyberCrimson,
   background = background,
-  onBackground = TextPrimary,
+  onBackground = NeonWhite,
   surface = surface,
-  onSurface = TextPrimary,
+  onSurface = NeonWhite,
   surfaceVariant = surfaceElevated,
   onSurfaceVariant = TextSecondary,
   surfaceContainerLowest = background,
@@ -72,12 +77,40 @@ private fun buildColorScheme(
 
 private fun semanticColorsFor(theme: AppDesignTheme): Pair<ColorScheme, VpnSemanticColors> {
   return when (theme) {
+    AppDesignTheme.PREMIUM_NEON -> {
+      val scheme = buildColorScheme(
+        primary = NeonCyan,
+        primaryContainer = NeonCyanDark,
+        secondary = NeonLime,
+        secondaryContainer = NeonLimeDark,
+        tertiary = NeonMagenta,
+        tertiaryContainer = NeonMagentaDark,
+        background = NeonBackground,
+        surface = NeonSurface,
+        surfaceElevated = NeonSurfaceElevated,
+        surfaceHighest = NeonSurfaceHighest,
+        outline = NeonOutline
+      )
+      val semantic = VpnSemanticColors(
+        protectedGreen = NeonLime,
+        protectedGreenContainer = NeonLimeDark,
+        telemetryCyan = NeonCyan,
+        telemetryCyanContainer = NeonCyanDark,
+        accentMagenta = NeonMagenta,
+        accentMagentaContainer = NeonMagentaDark,
+        electricBlue = NeonBlue,
+        cardBorder = NeonOutline
+      )
+      scheme to semantic
+    }
     AppDesignTheme.OBSIDIAN_EMERALD -> {
       val scheme = buildColorScheme(
         primary = CyberEmerald,
         primaryContainer = CyberEmeraldDark,
         secondary = CyberCyan,
         secondaryContainer = CyberCyanDark,
+        tertiary = CyberAmber,
+        tertiaryContainer = CyberAmberDark,
         background = ObsidianNight,
         surface = ObsidianSurface,
         surfaceElevated = ObsidianSurfaceElevated,
@@ -88,7 +121,11 @@ private fun semanticColorsFor(theme: AppDesignTheme): Pair<ColorScheme, VpnSeman
         protectedGreen = CyberEmerald,
         protectedGreenContainer = CyberEmeraldDark,
         telemetryCyan = CyberCyan,
-        telemetryCyanContainer = CyberCyanDark
+        telemetryCyanContainer = CyberCyanDark,
+        accentMagenta = NeonMagenta,
+        accentMagentaContainer = NeonMagentaDark,
+        electricBlue = NeonBlue,
+        cardBorder = ObsidianOutline
       )
       scheme to semantic
     }
@@ -102,12 +139,18 @@ private fun semanticColorsFor(theme: AppDesignTheme): Pair<ColorScheme, VpnSeman
       val elev = Color(0xFF16213A)
       val high = Color(0xFF1E2B4B)
       val out = Color(0xFF283A5E)
-      val scheme = buildColorScheme(primary, primaryDark, secondary, secondaryDark, bg, surf, elev, high, out)
+      val scheme = buildColorScheme(
+        primary, primaryDark, secondary, secondaryDark,
+        NeonCyan, NeonCyanDark, bg, surf, elev, high, out
+      )
       val semantic = VpnSemanticColors(
         protectedGreen = primary,
         protectedGreenContainer = primaryDark,
         telemetryCyan = secondary,
         telemetryCyanContainer = secondaryDark,
+        accentMagenta = NeonMagenta,
+        accentMagentaContainer = NeonMagentaDark,
+        electricBlue = NeonBlue,
         cardBorder = out
       )
       scheme to semantic
@@ -122,12 +165,18 @@ private fun semanticColorsFor(theme: AppDesignTheme): Pair<ColorScheme, VpnSeman
       val elev = Color(0xFF211C19)
       val high = Color(0xFF2B2420)
       val out = Color(0xFF3D332C)
-      val scheme = buildColorScheme(primary, primaryDark, secondary, secondaryDark, bg, surf, elev, high, out)
+      val scheme = buildColorScheme(
+        primary, primaryDark, secondary, secondaryDark,
+        CyberAmber, CyberAmberDark, bg, surf, elev, high, out
+      )
       val semantic = VpnSemanticColors(
         protectedGreen = primary,
         protectedGreenContainer = primaryDark,
         telemetryCyan = secondary,
         telemetryCyanContainer = secondaryDark,
+        accentMagenta = CyberAmber,
+        accentMagentaContainer = CyberAmberDark,
+        electricBlue = NeonBlue,
         cardBorder = out
       )
       scheme to semantic
@@ -142,12 +191,18 @@ private fun semanticColorsFor(theme: AppDesignTheme): Pair<ColorScheme, VpnSeman
       val elev = Color(0xFF231720)
       val high = Color(0xFF2E1E29)
       val out = Color(0xFF422A3A)
-      val scheme = buildColorScheme(primary, primaryDark, secondary, secondaryDark, bg, surf, elev, high, out)
+      val scheme = buildColorScheme(
+        primary, primaryDark, secondary, secondaryDark,
+        NeonMagenta, NeonMagentaDark, bg, surf, elev, high, out
+      )
       val semantic = VpnSemanticColors(
         protectedGreen = primary,
         protectedGreenContainer = primaryDark,
         telemetryCyan = secondary,
         telemetryCyanContainer = secondaryDark,
+        accentMagenta = NeonMagenta,
+        accentMagentaContainer = NeonMagentaDark,
+        electricBlue = NeonBlue,
         cardBorder = out
       )
       scheme to semantic
@@ -156,13 +211,14 @@ private fun semanticColorsFor(theme: AppDesignTheme): Pair<ColorScheme, VpnSeman
 }
 
 private val TanmayShapes = Shapes(
-  small = RoundedCornerShape(10.dp),
-  medium = RoundedCornerShape(16.dp),
-  large = RoundedCornerShape(22.dp),
-  extraLarge = RoundedCornerShape(28.dp)
+  small = RoundedCornerShape(12.dp),
+  medium = RoundedCornerShape(18.dp),
+  large = RoundedCornerShape(24.dp),
+  extraLarge = RoundedCornerShape(30.dp)
 )
 
 fun themeAccentPreviewColor(theme: AppDesignTheme): Color = when (theme) {
+  AppDesignTheme.PREMIUM_NEON -> NeonCyan
   AppDesignTheme.OBSIDIAN_EMERALD -> CyberEmerald
   AppDesignTheme.CYBER_COBALT -> Color(0xFF38BDF8)
   AppDesignTheme.TACTICAL_AMBER -> Color(0xFFFBBF24)
@@ -171,7 +227,7 @@ fun themeAccentPreviewColor(theme: AppDesignTheme): Color = when (theme) {
 
 @Composable
 fun TanmayVpnTheme(
-  designTheme: AppDesignTheme = AppDesignTheme.OBSIDIAN_EMERALD,
+  designTheme: AppDesignTheme = AppDesignTheme.PREMIUM_NEON,
   content: @Composable () -> Unit
 ) {
   val (colorScheme, semanticColors) = semanticColorsFor(designTheme)

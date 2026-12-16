@@ -1,11 +1,14 @@
 package com.example.ui
 
+import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.billing.PlayBillingManager
+import com.example.billing.PlayBillingUiState
 import com.example.data.NetworkSecurityAuditor
 import com.example.data.VpnPreferencesRepository
 import com.example.data.VpnServerCatalog
@@ -67,6 +70,17 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   private val _uiNotice = MutableStateFlow<String?>(null)
   val uiNotice: StateFlow<String?> = _uiNotice
 
+  private val playBillingManager = PlayBillingManager(
+    context = appContext,
+    onEntitledTierChanged = { entitledTier ->
+      setSubscriptionTier(entitledTier, silent = true)
+    },
+    onBillingNotice = { msg ->
+      _uiNotice.value = msg
+    }
+  )
+  val billingState: StateFlow<PlayBillingUiState> = playBillingManager.uiState
+
   val settings: StateFlow<VpnSettingsState> = prefsRepo.settingsFlow
     .stateIn(viewModelScope, SharingStarted.Eagerly, VpnSettingsState())
 
@@ -115,6 +129,12 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     pingAllServers()
+    playBillingManager.startConnection()
+  }
+
+  override fun onCleared() {
+    playBillingManager.endConnection()
+    super.onCleared()
   }
 
   fun clearUiNotice() {
@@ -341,14 +361,28 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { prefsRepo.setDesignTheme(theme) }
   }
 
-  fun setSubscriptionTier(tier: SubscriptionTier) {
+  fun setSubscriptionTier(tier: SubscriptionTier, silent: Boolean = false) {
     viewModelScope.launch {
       prefsRepo.setSubscriptionTier(tier)
-      _uiNotice.value = "Activated ${tier.displayName} (${tier.badgeLabel}) plan"
+      if (!silent) {
+        _uiNotice.value = "Activated ${tier.displayName} (${tier.badgeLabel}) plan"
+      }
       if (connectionState.value == VpnConnectionState.CONNECTED) {
         connectVpn()
       }
     }
+  }
+
+  fun launchPlayPurchase(activity: Activity, tier: SubscriptionTier) {
+    playBillingManager.launchSubscriptionPurchase(
+      activity = activity,
+      tier = tier,
+      billingCycle = settings.value.billingCycle
+    )
+  }
+
+  fun restorePlayPurchases() {
+    playBillingManager.refreshPurchases()
   }
 
   fun setBillingCycle(cycle: BillingCycle) {
