@@ -70,7 +70,6 @@ class VpnSecurityUnitTest {
 
   @Test
   fun `dns packet processor parses ipv4 udp dns query and builds nxdomain reply`() {
-    // Minimal DNS query for example.com (ID=0x1234, RD=1, QDCOUNT=1)
     val dnsQuery = byteArrayOf(
       0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
       7, 'e'.code.toByte(), 'x'.code.toByte(), 'a'.code.toByte(), 'm'.code.toByte(),
@@ -87,11 +86,9 @@ class VpnSecurityUnitTest {
     packet[2] = ((totalLen ushr 8) and 0xFF).toByte()
     packet[3] = (totalLen and 0xFF).toByte()
     packet[8] = 64
-    packet[9] = 17 // UDP
-    // Src IP 10.8.0.2, Dst IP 10.8.0.1
+    packet[9] = 17
     packet[12] = 10; packet[13] = 8; packet[14] = 0; packet[15] = 2
     packet[16] = 10; packet[17] = 8; packet[18] = 0; packet[19] = 1
-    // Src port 54321, Dst port 53
     packet[20] = ((54321 ushr 8) and 0xFF).toByte()
     packet[21] = (54321 and 0xFF).toByte()
     packet[22] = 0
@@ -100,21 +97,63 @@ class VpnSecurityUnitTest {
     packet[25] = (udpLen and 0xFF).toByte()
     System.arraycopy(dnsQuery, 0, packet, 28, dnsQuery.size)
 
-    val parsed = DnsPacketProcessor.parseIpv4UdpDns(packet, packet.size)
+    val parsed = DnsPacketProcessor.parseUdpDns(packet, packet.size)
     assertNotNull(parsed)
-    assertEquals("example.com", parsed!!.queriedDomain)
-    assertEquals(54321, parsed.srcPort)
+    assertEquals(false, parsed!!.isIpv6)
+    assertEquals("example.com", parsed.queriedDomain)
 
     val blockedPayload = DnsPacketProcessor.buildBlockedDnsPayload(parsed.dnsPayload)
-    assertEquals(0x83.toByte(), blockedPayload[3]) // RA=1, RCODE=3 (NXDOMAIN)
+    assertEquals(0x83.toByte(), blockedPayload[3])
 
-    val replyPacket = DnsPacketProcessor.buildIpv4UdpResponsePacket(parsed, blockedPayload)
+    val replyPacket = DnsPacketProcessor.buildUdpResponsePacket(parsed, blockedPayload)
     assertTrue(replyPacket.size == totalLen)
-    // Swapped src IP is 10.8.0.1, dst IP is 10.8.0.2
     assertEquals(1, replyPacket[15].toInt())
     assertEquals(2, replyPacket[19].toInt())
-    // Swapped src port 53, dst port 54321
     assertEquals(53, ((replyPacket[20].toInt() and 0xFF) shl 8) or (replyPacket[21].toInt() and 0xFF))
     assertEquals(54321, ((replyPacket[22].toInt() and 0xFF) shl 8) or (replyPacket[23].toInt() and 0xFF))
+  }
+
+  @Test
+  fun `dns packet processor parses ipv6 udp dns query and builds ipv6 reply`() {
+    val dnsQuery = byteArrayOf(
+      0x22, 0x44, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      6, 'g'.code.toByte(), 'o'.code.toByte(), 'o'.code.toByte(), 'g'.code.toByte(),
+      'l'.code.toByte(), 'e'.code.toByte(),
+      3, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(),
+      0,
+      0x00, 0x1C, 0x00, 0x01
+    )
+    val udpLen = 8 + dnsQuery.size
+    val totalLen = 40 + udpLen
+    val packet = ByteArray(totalLen)
+    packet[0] = 0x60.toByte()
+    packet[4] = ((udpLen ushr 8) and 0xFF).toByte()
+    packet[5] = (udpLen and 0xFF).toByte()
+    packet[6] = 17
+    packet[7] = 64
+    // Src fd00:10:8::2, Dst fd00:10:8::1
+    packet[8] = 0xFD.toByte(); packet[11] = 0x10; packet[13] = 0x08; packet[23] = 0x02
+    packet[24] = 0xFD.toByte(); packet[27] = 0x10; packet[29] = 0x08; packet[39] = 0x01
+    packet[40] = ((40000 ushr 8) and 0xFF).toByte()
+    packet[41] = (40000 and 0xFF).toByte()
+    packet[42] = 0
+    packet[43] = 53
+    packet[44] = ((udpLen ushr 8) and 0xFF).toByte()
+    packet[45] = (udpLen and 0xFF).toByte()
+    System.arraycopy(dnsQuery, 0, packet, 48, dnsQuery.size)
+
+    val parsed = DnsPacketProcessor.parseUdpDns(packet, packet.size)
+    assertNotNull(parsed)
+    assertEquals(true, parsed!!.isIpv6)
+    assertEquals("google.com", parsed.queriedDomain)
+
+    val blockedPayload = DnsPacketProcessor.buildBlockedDnsPayload(parsed.dnsPayload)
+    val replyPacket = DnsPacketProcessor.buildUdpResponsePacket(parsed, blockedPayload)
+    assertEquals(totalLen, replyPacket.size)
+    assertEquals(0x60.toByte(), replyPacket[0])
+    assertEquals(1, replyPacket[23].toInt())
+    assertEquals(2, replyPacket[39].toInt())
+    assertEquals(53, ((replyPacket[40].toInt() and 0xFF) shl 8) or (replyPacket[41].toInt() and 0xFF))
+    assertEquals(40000, ((replyPacket[42].toInt() and 0xFF) shl 8) or (replyPacket[43].toInt() and 0xFF))
   }
 }

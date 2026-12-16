@@ -27,10 +27,12 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -40,10 +42,15 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +68,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.model.AppDesignTheme
 import com.example.model.VpnConnectionState
 import com.example.ui.VpnViewModel
+import com.example.ui.screens.PlansScreen
 import com.example.ui.screens.SecurityCenterScreen
 import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.ShieldDashboardScreen
@@ -72,6 +80,7 @@ const val ROUTE_SHIELD = "shield"
 const val ROUTE_SERVERS = "servers"
 const val ROUTE_SECURITY = "security"
 const val ROUTE_APPS = "apps"
+const val ROUTE_PLANS = "plans"
 
 data class NavTab(
   val route: String,
@@ -84,7 +93,13 @@ private val navTabs = listOf(
   NavTab(ROUTE_SHIELD, R.string.nav_shield, Icons.Rounded.Shield, Icons.Outlined.Shield),
   NavTab(ROUTE_SERVERS, R.string.nav_nodes, Icons.Rounded.Public, Icons.Outlined.Public),
   NavTab(ROUTE_SECURITY, R.string.nav_security, Icons.Rounded.Security, Icons.Outlined.Security),
-  NavTab(ROUTE_APPS, R.string.nav_apps, Icons.Rounded.Apps, Icons.Outlined.Apps)
+  NavTab(ROUTE_APPS, R.string.nav_apps, Icons.Rounded.Apps, Icons.Outlined.Apps),
+  NavTab(
+    ROUTE_PLANS,
+    R.string.nav_plans,
+    Icons.Rounded.WorkspacePremium,
+    Icons.Outlined.WorkspacePremium
+  )
 )
 
 class MainActivity : ComponentActivity() {
@@ -111,6 +126,7 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
   val navController = rememberNavController()
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route ?: ROUTE_SHIELD
+  val snackbarHostState = remember { SnackbarHostState() }
 
   val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
   val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -127,6 +143,7 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
   val appSearch by viewModel.appSearchQuery.collectAsStateWithLifecycle()
   val diagnosticResult by viewModel.diagnosticResult.collectAsStateWithLifecycle()
   val isRunningDiagnostic by viewModel.isRunningDiagnostic.collectAsStateWithLifecycle()
+  val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
 
   val vpnPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.StartActivityForResult()
@@ -139,7 +156,6 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
   val notificationPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestPermission()
   ) {
-    // Proceed with VPN start regardless of notification choice
     val prepareIntent = viewModel.prepareVpnIntent()
     if (prepareIntent != null) {
       vpnPermissionLauncher.launch(prepareIntent)
@@ -192,7 +208,22 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
     }
   }
 
-  // Optional auto-connect if user enabled it and system consent is already granted
+  LaunchedEffect(uiNotice) {
+    val msg = uiNotice ?: return@LaunchedEffect
+    val needsUpgrade = msg.contains("requires", ignoreCase = true) ||
+      msg.contains("Upgrade", ignoreCase = true) ||
+      msg.contains("unlocked", ignoreCase = true)
+    val result = snackbarHostState.showSnackbar(
+      message = msg,
+      actionLabel = if (needsUpgrade) "Plans" else null,
+      duration = SnackbarDuration.Short
+    )
+    if (result == SnackbarResult.ActionPerformed) {
+      navigateToTab(ROUTE_PLANS)
+    }
+    viewModel.clearUiNotice()
+  }
+
   LaunchedEffect(settings.autoConnectOnLaunch) {
     if (settings.autoConnectOnLaunch &&
       connectionState == VpnConnectionState.DISCONNECTED &&
@@ -208,6 +239,7 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
     Scaffold(
       containerColor = MaterialTheme.colorScheme.background,
       contentWindowInsets = WindowInsets.safeDrawing,
+      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
       bottomBar = {
         if (!useNavRail) {
           NavigationBar(
@@ -300,12 +332,18 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
                 },
                 onToggleMalwareShield = viewModel::setMalwareShield,
                 onToggleAdTracker = viewModel::setAdTrackerBlocker,
-                onToggleKillSwitch = viewModel::setKillSwitch,
+                onToggleKillSwitch = { enabled ->
+                  if (!viewModel.setKillSwitch(enabled)) {
+                    navigateToTab(ROUTE_PLANS)
+                  }
+                },
                 onCycleTheme = {
                   val themes = AppDesignTheme.entries
                   val nextIdx = (themes.indexOf(settings.designTheme) + 1) % themes.size
                   viewModel.setDesignTheme(themes[nextIdx])
-                }
+                },
+                onOpenPlans = { navigateToTab(ROUTE_PLANS) },
+                onRepairWifi = viewModel::repairWifiTunnel
               )
             }
 
@@ -313,6 +351,7 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
               ServersScreen(
                 servers = servers,
                 selectedServerId = settings.selectedServerId,
+                currentTier = settings.subscriptionTier,
                 favoriteIds = settings.favoriteServerIds,
                 searchQuery = serverSearch,
                 selectedRegion = selectedRegion,
@@ -321,11 +360,15 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
                 onRegionSelected = viewModel::updateSelectedRegion,
                 onPingAll = viewModel::pingAllServers,
                 onSelectServer = { node ->
-                  viewModel.selectServer(node, autoReconnect = true)
-                  if (connectionState == VpnConnectionState.DISCONNECTED) {
-                    startVpnFlow()
+                  val allowed = viewModel.selectServer(node, autoReconnect = true)
+                  if (allowed) {
+                    if (connectionState == VpnConnectionState.DISCONNECTED) {
+                      startVpnFlow()
+                    }
+                    navigateToTab(ROUTE_SHIELD)
+                  } else {
+                    navigateToTab(ROUTE_PLANS)
                   }
-                  navigateToTab(ROUTE_SHIELD)
                 },
                 onToggleFavorite = viewModel::toggleFavorite,
                 onQuickestServer = {
@@ -346,14 +389,23 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
                 diagnosticResult = diagnosticResult,
                 isRunningDiagnostic = isRunningDiagnostic,
                 onRunDiagnostic = viewModel::runSecurityDiagnostic,
+                onRepairWifi = viewModel::repairWifiTunnel,
                 onOpenSystemVpnSettings = { openSystemVpnSettings() },
                 onSetMalwareShield = viewModel::setMalwareShield,
                 onSetPhishingGuard = viewModel::setPhishingGuard,
                 onSetAdTrackerBlocker = viewModel::setAdTrackerBlocker,
-                onSetKillSwitch = viewModel::setKillSwitch,
+                onSetKillSwitch = { enabled ->
+                  if (!viewModel.setKillSwitch(enabled)) {
+                    navigateToTab(ROUTE_PLANS)
+                  }
+                },
                 onSetDnsLeakProtection = viewModel::setDnsLeakProtection,
                 onSetIpv6LeakGuard = viewModel::setIpv6LeakGuard,
-                onSetProtocol = viewModel::setProtocol,
+                onSetProtocol = { proto ->
+                  if (!viewModel.setProtocol(proto)) {
+                    navigateToTab(ROUTE_PLANS)
+                  }
+                },
                 onSetDnsResolver = viewModel::setDnsResolver,
                 onAddBlockedDomain = viewModel::addCustomBlockedDomain,
                 onRemoveBlockedDomain = viewModel::removeCustomBlockedDomain,
@@ -372,6 +424,15 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
                 onSetMtuSize = viewModel::setMtuSize,
                 onSetDesignTheme = viewModel::setDesignTheme,
                 onOpenSystemVpnSettings = { openSystemVpnSettings() }
+              )
+            }
+
+            composable(ROUTE_PLANS) {
+              PlansScreen(
+                currentTier = settings.subscriptionTier,
+                billingCycle = settings.billingCycle,
+                onSelectBillingCycle = viewModel::setBillingCycle,
+                onActivatePlan = viewModel::setSubscriptionTier
               )
             }
           }

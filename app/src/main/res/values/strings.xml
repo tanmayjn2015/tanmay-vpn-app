@@ -8,4 +8,5 @@
     <string name="nav_nodes">Servers</string>
     <string name="nav_security">Security</string>
     <string name="nav_apps">Apps</string>
+    <string name="nav_plans">Plans</string>
 </resources>

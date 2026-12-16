@@ -11,6 +11,8 @@ import com.example.model.NetworkSecurityAudit
 import com.example.model.VpnConnectionState
 import com.example.model.VpnSettingsState
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -24,15 +26,48 @@ object NetworkSecurityAuditor {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     val activeNetwork = cm?.activeNetwork
     val caps = activeNetwork?.let { cm.getNetworkCapabilities(it) }
+    val activeLp = activeNetwork?.let { cm.getLinkProperties(it) }
 
-    val hasWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-    val hasCellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-    val hasEthernet = caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+    // Also inspect underlying Wi-Fi / Cellular network when VPN is active
+    var hasWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    var hasCellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    var hasEthernet = caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
     val hasVpnTransport = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-    val isValidated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    var isValidated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     val hasCaptivePortal =
       caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
     val isMetered = cm?.isActiveNetworkMetered == true
+
+    val underlyingDnsServers = mutableListOf<String>()
+    var interfaceName = activeLp?.interfaceName ?: "none"
+
+    if (cm != null) {
+      @Suppress("DEPRECATION")
+      for (net in cm.allNetworks) {
+        val netCaps = cm.getNetworkCapabilities(net) ?: continue
+        if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+        if (!netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+        if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+          hasWifi = true
+          if (netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+            isValidated = true
+          }
+        }
+        if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) hasCellular = true
+        if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) hasEthernet = true
+        val lp = cm.getLinkProperties(net) ?: continue
+        if (interfaceName == "none" && !lp.interfaceName.isNullOrBlank()) {
+          interfaceName = lp.interfaceName!!
+        }
+        lp.dnsServers.forEach { addr ->
+          addr.hostAddress?.let { ip ->
+            if (ip != "10.8.0.1" && !underlyingDnsServers.contains(ip)) {
+              underlyingDnsServers.add(ip)
+            }
+          }
+        }
+      }
+    }
 
     val transportLabel = when {
       hasWifi && hasVpnTransport -> "Wi-Fi + VPN Tunnel"
@@ -42,6 +77,12 @@ object NetworkSecurityAuditor {
       hasEthernet -> "Ethernet"
       hasVpnTransport -> "VPN Tunnel"
       else -> "Offline / Checking"
+    }
+
+    val underlyingDnsLabel = if (underlyingDnsServers.isEmpty()) {
+      settings.dnsResolver.primaryIp
+    } else {
+      underlyingDnsServers.take(2).joinToString(", ")
     }
 
     val tunnelActive = connectionState == VpnConnectionState.CONNECTED || hasVpnTransport
@@ -71,27 +112,31 @@ object NetworkSecurityAuditor {
 
     val recommendations = buildList {
       if (!tunnelActive) {
-        add("Connect TANMAY VPN tunnel to encrypt DNS lookups and protect against network snooping.")
+        add("Connect TANMAY VPN tunnel to encrypt Wi-Fi DNS lookups and block trackers.")
       }
       if (hasCaptivePortal) {
         add("Captive portal Wi-Fi detected. Complete portal sign-in, then re-enable the VPN shield.")
+      }
+      if (hasWifi && !isValidated) {
+        add("Wi-Fi link is still validating. Tap 'Fix Wi-Fi & Tunnel' if DNS appears slow.")
       }
       if (!settings.malwareShieldEnabled) {
         add("Enable Malware & C2 Guard to block malicious domains in real time.")
       }
       if (!settings.killSwitchEnabled) {
-        add("Enable VPN Kill Switch to prevent apps from bypassing the protected tunnel.")
+        add("Enable VPN Kill Switch (Pro) to prevent apps from bypassing the protected tunnel.")
       }
       if (!settings.ipv6LeakGuardEnabled) {
         add("Turn on IPv6 Leak Guard to prevent unencrypted IPv6 DNS leaks.")
       }
       if (isEmpty()) {
-        add("All core security shields and encrypted DNS protections are active.")
+        add("Wi-Fi & VPN tunnel validated. All core security shields are active.")
       }
     }
 
     val statusMessage = when {
       hasCaptivePortal -> "Unverified Captive Portal Wi-Fi"
+      tunnelActive && hasWifi && isValidated -> "Wi-Fi Validated • Encrypted VPN Active"
       tunnelActive && score >= 90 -> "Hardened Perimeter • Maximum Protection"
       tunnelActive -> "VPN Tunnel Active • DNS Filtered"
       hasWifi -> "Unprotected Wi-Fi • Traffic Exposed"
@@ -100,10 +145,13 @@ object NetworkSecurityAuditor {
 
     return NetworkSecurityAudit(
       transportLabel = transportLabel,
+      isWifiConnected = hasWifi,
       isInternetValidated = isValidated,
       isVpnTransportActive = hasVpnTransport,
       hasCaptivePortal = hasCaptivePortal,
       isMetered = isMetered,
+      underlyingDnsLabel = underlyingDnsLabel,
+      interfaceName = interfaceName,
       securityScore = score,
       activeProtectionsCount = activeCount,
       totalProtectionsCount = protections.size,
@@ -114,12 +162,19 @@ object NetworkSecurityAuditor {
 
   suspend fun runLiveSecurityDiagnostic(): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     try {
-      val start = System.currentTimeMillis()
+      val dnsStart = System.currentTimeMillis()
       val addr = InetAddress.getByName("cloudflare.com")
-      val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1)
-      true to "DNS & Tunnel check passed (${addr.hostAddress ?: "resolved"} in ${elapsed}ms)"
+      val dnsElapsed = (System.currentTimeMillis() - dnsStart).coerceAtLeast(1)
+
+      val tcpStart = System.currentTimeMillis()
+      Socket().use { socket ->
+        socket.connect(InetSocketAddress("1.1.1.1", 443), 1800)
+      }
+      val tcpElapsed = (System.currentTimeMillis() - tcpStart).coerceAtLeast(1)
+
+      true to "Wi-Fi & Tunnel OK • DNS ${addr.hostAddress ?: "resolved"} (${dnsElapsed}ms) • HTTPS (${tcpElapsed}ms)"
     } catch (e: Exception) {
-      false to "Network diagnostic warning: ${e.localizedMessage ?: "DNS lookup unavailable"}"
+      false to "Wi-Fi diagnostic notice: ${e.localizedMessage ?: "Check Wi-Fi connectivity or tap Fix Wi-Fi"}"
     }
   }
 
@@ -139,7 +194,7 @@ object NetworkSecurityAuditor {
       .mapNotNull { info ->
         val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
         if (pkg == context.packageName) return@mapNotNull null
-        val label = info.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { pkg }
+        val label = info.loadLabel(pm).toString().trim().ifEmpty { pkg }
         InstalledAppInfo(
           packageName = pkg,
           appName = label,

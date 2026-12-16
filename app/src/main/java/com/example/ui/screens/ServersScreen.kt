@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.ServerRegion
+import com.example.model.SubscriptionTier
 import com.example.model.VpnServerNode
 import com.example.ui.theme.LocalVpnColors
 
@@ -61,6 +63,7 @@ import com.example.ui.theme.LocalVpnColors
 fun ServersScreen(
   servers: List<VpnServerNode>,
   selectedServerId: String,
+  currentTier: SubscriptionTier,
   favoriteIds: Set<String>,
   searchQuery: String,
   selectedRegion: ServerRegion,
@@ -87,7 +90,11 @@ fun ServersScreen(
       val matchesSearch = searchQuery.isBlank() ||
         node.country.contains(searchQuery, ignoreCase = true) ||
         node.city.contains(searchQuery, ignoreCase = true)
-      val matchesRegion = selectedRegion == ServerRegion.ALL || node.region == selectedRegion
+      val matchesRegion = when (selectedRegion) {
+        ServerRegion.ALL -> true
+        ServerRegion.FREE -> node.requiredTier == SubscriptionTier.FREE
+        else -> node.region == selectedRegion
+      }
       val matchesFav = !showFavoritesOnly || favoriteIds.contains(node.id)
       matchesSearch && matchesRegion && matchesFav
     }.sortedWith(
@@ -268,6 +275,7 @@ fun ServersScreen(
             ServerNodeCard(
               node = node,
               isSelected = node.id == selectedServerId,
+              isLocked = !currentTier.includes(node.requiredTier),
               isFavorite = favoriteIds.contains(node.id),
               onSelect = { onSelectServer(node) },
               onToggleFavorite = { onToggleFavorite(node.id) }
@@ -283,6 +291,7 @@ fun ServersScreen(
 private fun ServerNodeCard(
   node: VpnServerNode,
   isSelected: Boolean,
+  isLocked: Boolean,
   isFavorite: Boolean,
   onSelect: () -> Unit,
   onToggleFavorite: () -> Unit
@@ -347,6 +356,12 @@ private fun ServerNodeCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+          val tierColor = when (node.requiredTier) {
+            SubscriptionTier.FREE -> vpnColors.protectedGreen
+            SubscriptionTier.PRO -> vpnColors.telemetryCyan
+            SubscriptionTier.ULTRA -> vpnColors.warningAmber
+          }
+          NodeTagBadge(node.requiredTier.badgeLabel, tierColor)
           if (node.isDoubleHop) {
             NodeTagBadge("Double-Hop", vpnColors.telemetryCyan)
           }
@@ -355,9 +370,6 @@ private fun ServerNodeCard(
           }
           if (node.isGaming) {
             NodeTagBadge("Low-Ping", vpnColors.warningAmber)
-          }
-          if (!node.isDoubleHop && !node.isAntiMalware && !node.isGaming && node.isStreaming) {
-            NodeTagBadge("Streaming", vpnColors.telemetryCyan)
           }
         }
 
@@ -396,6 +408,13 @@ private fun ServerNodeCard(
               contentDescription = "Selected",
               tint = vpnColors.protectedGreen,
               modifier = Modifier.size(18.dp)
+            )
+          } else if (isLocked) {
+            Icon(
+              imageVector = Icons.Rounded.Lock,
+              contentDescription = "Requires ${node.requiredTier.displayName}",
+              tint = vpnColors.warningAmber,
+              modifier = Modifier.size(16.dp)
             )
           }
           IconButton(

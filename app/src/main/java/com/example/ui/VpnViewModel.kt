@@ -10,10 +10,12 @@ import com.example.data.NetworkSecurityAuditor
 import com.example.data.VpnPreferencesRepository
 import com.example.data.VpnServerCatalog
 import com.example.model.AppDesignTheme
+import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
 import com.example.model.InstalledAppInfo
 import com.example.model.NetworkSecurityAudit
 import com.example.model.ServerRegion
+import com.example.model.SubscriptionTier
 import com.example.model.VpnConnectionState
 import com.example.model.VpnProtocol
 import com.example.model.VpnServerNode
@@ -62,6 +64,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   private val _isRunningDiagnostic = MutableStateFlow(false)
   val isRunningDiagnostic: StateFlow<Boolean> = _isRunningDiagnostic
 
+  private val _uiNotice = MutableStateFlow<String?>(null)
+  val uiNotice: StateFlow<String?> = _uiNotice
+
   val settings: StateFlow<VpnSettingsState> = prefsRepo.settingsFlow
     .stateIn(viewModelScope, SharingStarted.Eagerly, VpnSettingsState())
 
@@ -84,7 +89,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }.stateIn(viewModelScope, SharingStarted.Eagerly, VpnServerCatalog.defaultNodes.first())
 
   init {
-    // Periodically refresh network security audit
     viewModelScope.launch {
       combine(connectionState, settings) { conn, cfg -> conn to cfg }
         .collect { (conn, cfg) ->
@@ -103,7 +107,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       }
     }
 
-    // Load installed launchable apps for split tunneling
     viewModelScope.launch(Dispatchers.IO) {
       settings.collect { cfg ->
         _installedApps.value =
@@ -111,8 +114,11 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       }
     }
 
-    // Initial ping sweep
     pingAllServers()
+  }
+
+  fun clearUiNotice() {
+    _uiNotice.value = null
   }
 
   fun prepareVpnIntent(): Intent? = VpnService.prepare(appContext)
@@ -137,7 +143,40 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     appContext.startService(intent)
   }
 
-  fun selectServer(server: VpnServerNode, autoReconnect: Boolean = true) {
+  fun repairWifiTunnel() {
+    viewModelScope.launch {
+      _isRunningDiagnostic.value = true
+      if (connectionState.value == VpnConnectionState.CONNECTED) {
+        val intent = Intent(appContext, TanmayVpnService::class.java).apply {
+          action = TanmayVpnService.ACTION_RELOAD
+          putExtra(TanmayVpnService.EXTRA_SERVER_NAME, selectedServer.value.fullName)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          appContext.startForegroundService(intent)
+        } else {
+          appContext.startService(intent)
+        }
+        delay(600L)
+      }
+      val (_, message) = NetworkSecurityAuditor.runLiveSecurityDiagnostic()
+      _diagnosticResult.value = message
+      _networkAudit.value = NetworkSecurityAuditor.inspectCurrentNetwork(
+        appContext,
+        connectionState.value,
+        settings.value
+      )
+      _uiNotice.value = "Wi-Fi DNS & tunnel routes refreshed"
+      _isRunningDiagnostic.value = false
+      pingAllServers()
+    }
+  }
+
+  fun selectServer(server: VpnServerNode, autoReconnect: Boolean = true): Boolean {
+    val currentTier = settings.value.subscriptionTier
+    if (!currentTier.includes(server.requiredTier)) {
+      _uiNotice.value = "${server.fullName} requires ${server.requiredTier.displayName} plan."
+      return false
+    }
     viewModelScope.launch {
       prefsRepo.setSelectedServer(server.id)
       prefsRepo.setDnsResolver(server.suggestedDns)
@@ -145,12 +184,16 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         connectVpn()
       }
     }
+    return true
   }
 
   fun selectQuickestServer() {
-    val fastest = _servers.value
+    val currentTier = settings.value.subscriptionTier
+    val allowed = _servers.value.filter { currentTier.includes(it.requiredTier) }
+    val fastest = allowed
       .filter { it.latencyMs != null }
       .minByOrNull { it.latencyMs ?: Int.MAX_VALUE }
+      ?: allowed.firstOrNull()
       ?: _servers.value.first()
     selectServer(fastest, autoReconnect = true)
   }
@@ -187,13 +230,19 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun setProtocol(protocol: VpnProtocol) {
+  fun setProtocol(protocol: VpnProtocol): Boolean {
+    val currentTier = settings.value.subscriptionTier
+    if (!currentTier.includes(protocol.requiredTier)) {
+      _uiNotice.value = "${protocol.displayName} requires ${protocol.requiredTier.displayName} plan."
+      return false
+    }
     viewModelScope.launch {
       prefsRepo.setProtocol(protocol)
       if (connectionState.value == VpnConnectionState.CONNECTED) {
         connectVpn()
       }
     }
+    return true
   }
 
   fun setDnsResolver(resolver: DnsResolverOption) {
@@ -217,13 +266,18 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { prefsRepo.setPhishingGuard(enabled) }
   }
 
-  fun setKillSwitch(enabled: Boolean) {
+  fun setKillSwitch(enabled: Boolean): Boolean {
+    if (enabled && settings.value.subscriptionTier == SubscriptionTier.FREE) {
+      _uiNotice.value = "Strict VPN Kill Switch is unlocked on Tanmay Pro & Ultra plans."
+      return false
+    }
     viewModelScope.launch {
       prefsRepo.setKillSwitch(enabled)
       if (connectionState.value == VpnConnectionState.CONNECTED) {
         connectVpn()
       }
     }
+    return true
   }
 
   fun setDnsLeakProtection(enabled: Boolean) {
@@ -253,6 +307,15 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun toggleAppBypass(packageName: String) {
+    val cfg = settings.value
+    val isCurrentlyBypassed = cfg.bypassedPackages.contains(packageName)
+    if (!isCurrentlyBypassed &&
+      cfg.subscriptionTier == SubscriptionTier.FREE &&
+      cfg.bypassedPackages.size >= 5
+    ) {
+      _uiNotice.value = "Free Shield allows up to 5 split-tunnel apps. Upgrade to Pro for unlimited."
+      return
+    }
     viewModelScope.launch {
       prefsRepo.toggleBypassedPackage(packageName)
       _installedApps.update { list ->
@@ -276,6 +339,20 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setDesignTheme(theme: AppDesignTheme) {
     viewModelScope.launch { prefsRepo.setDesignTheme(theme) }
+  }
+
+  fun setSubscriptionTier(tier: SubscriptionTier) {
+    viewModelScope.launch {
+      prefsRepo.setSubscriptionTier(tier)
+      _uiNotice.value = "Activated ${tier.displayName} (${tier.badgeLabel}) plan"
+      if (connectionState.value == VpnConnectionState.CONNECTED) {
+        connectVpn()
+      }
+    }
+  }
+
+  fun setBillingCycle(cycle: BillingCycle) {
+    viewModelScope.launch { prefsRepo.setBillingCycle(cycle) }
   }
 
   fun clearDnsLogs() {

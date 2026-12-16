@@ -10,7 +10,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppDesignTheme
+import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
+import com.example.model.SubscriptionTier
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +38,8 @@ class VpnPreferencesRepository(private val context: Context) {
     val BYPASSED_PACKAGES = stringSetPreferencesKey("bypassed_packages")
     val CUSTOM_BLOCKED_DOMAINS = stringSetPreferencesKey("custom_blocked_domains")
     val DESIGN_THEME = stringPreferencesKey("design_theme")
+    val SUBSCRIPTION_TIER = stringPreferencesKey("subscription_tier")
+    val BILLING_CYCLE = stringPreferencesKey("billing_cycle")
   }
 
   val settingsFlow: Flow<VpnSettingsState> = context.vpnDataStore.data.map { prefs ->
@@ -43,25 +47,31 @@ class VpnPreferencesRepository(private val context: Context) {
       selectedServerId = prefs[Keys.SELECTED_SERVER_ID] ?: "in-mum-01",
       protocol = prefs[Keys.PROTOCOL]?.let { name ->
         VpnProtocol.entries.firstOrNull { it.name == name }
-      } ?: VpnProtocol.WIREGUARD,
+      } ?: VpnProtocol.DNS_SHIELD,
       dnsResolver = prefs[Keys.DNS_RESOLVER]?.let { id ->
         DnsResolverOption.entries.firstOrNull { it.id == id }
       } ?: DnsResolverOption.QUAD9,
       malwareShieldEnabled = prefs[Keys.MALWARE_SHIELD] ?: true,
       adTrackerBlockerEnabled = prefs[Keys.AD_TRACKER_BLOCKER] ?: true,
       phishingGuardEnabled = prefs[Keys.PHISHING_GUARD] ?: true,
-      killSwitchEnabled = prefs[Keys.KILL_SWITCH] ?: true,
+      killSwitchEnabled = prefs[Keys.KILL_SWITCH] ?: false,
       dnsLeakProtectionEnabled = prefs[Keys.DNS_LEAK_PROTECTION] ?: true,
       ipv6LeakGuardEnabled = prefs[Keys.IPV6_LEAK_GUARD] ?: true,
       autoConnectOnLaunch = prefs[Keys.AUTO_CONNECT] ?: false,
       mtuSize = prefs[Keys.MTU_SIZE] ?: 1400,
       favoriteServerIds = prefs[Keys.FAVORITE_SERVERS]
-        ?: setOf("in-mum-01", "sg-sin-01", "ch-zrh-01"),
+        ?: setOf("in-mum-01", "us-sjc-01", "nl-ams-01"),
       bypassedPackages = prefs[Keys.BYPASSED_PACKAGES] ?: emptySet(),
       customBlockedDomains = prefs[Keys.CUSTOM_BLOCKED_DOMAINS] ?: emptySet(),
       designTheme = prefs[Keys.DESIGN_THEME]?.let { id ->
         AppDesignTheme.entries.firstOrNull { it.id == id }
-      } ?: AppDesignTheme.OBSIDIAN_EMERALD
+      } ?: AppDesignTheme.OBSIDIAN_EMERALD,
+      subscriptionTier = prefs[Keys.SUBSCRIPTION_TIER]?.let { id ->
+        SubscriptionTier.entries.firstOrNull { it.id == id }
+      } ?: SubscriptionTier.FREE,
+      billingCycle = prefs[Keys.BILLING_CYCLE]?.let { id ->
+        BillingCycle.entries.firstOrNull { it.id == id }
+      } ?: BillingCycle.MONTHLY
     )
   }
 
@@ -111,7 +121,7 @@ class VpnPreferencesRepository(private val context: Context) {
 
   suspend fun toggleFavoriteServer(serverId: String) {
     context.vpnDataStore.edit { prefs ->
-      val current = prefs[Keys.FAVORITE_SERVERS] ?: setOf("in-mum-01", "sg-sin-01", "ch-zrh-01")
+      val current = prefs[Keys.FAVORITE_SERVERS] ?: setOf("in-mum-01", "us-sjc-01", "nl-ams-01")
       prefs[Keys.FAVORITE_SERVERS] =
         if (current.contains(serverId)) current - serverId else current + serverId
     }
@@ -144,5 +154,27 @@ class VpnPreferencesRepository(private val context: Context) {
 
   suspend fun setDesignTheme(theme: AppDesignTheme) {
     context.vpnDataStore.edit { it[Keys.DESIGN_THEME] = theme.id }
+  }
+
+  suspend fun setSubscriptionTier(tier: SubscriptionTier) {
+    context.vpnDataStore.edit { prefs ->
+      prefs[Keys.SUBSCRIPTION_TIER] = tier.id
+      if (tier == SubscriptionTier.FREE) {
+        // Ensure protocol & server fall back cleanly to Free tier options
+        val currentProto = prefs[Keys.PROTOCOL]?.let { n -> VpnProtocol.entries.firstOrNull { it.name == n } }
+        if (currentProto != null && !tier.includes(currentProto.requiredTier)) {
+          prefs[Keys.PROTOCOL] = VpnProtocol.DNS_SHIELD.name
+        }
+        val currentServerId = prefs[Keys.SELECTED_SERVER_ID] ?: "in-mum-01"
+        val currentNode = VpnServerCatalog.defaultNodes.firstOrNull { it.id == currentServerId }
+        if (currentNode != null && !tier.includes(currentNode.requiredTier)) {
+          prefs[Keys.SELECTED_SERVER_ID] = "in-mum-01"
+        }
+      }
+    }
+  }
+
+  suspend fun setBillingCycle(cycle: BillingCycle) {
+    context.vpnDataStore.edit { it[Keys.BILLING_CYCLE] = cycle.id }
   }
 }

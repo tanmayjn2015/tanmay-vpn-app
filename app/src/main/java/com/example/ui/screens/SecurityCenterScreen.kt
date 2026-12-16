@@ -76,6 +76,7 @@ import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.DnsResolverOption
 import com.example.model.NetworkSecurityAudit
+import com.example.model.SubscriptionTier
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
 import com.example.ui.components.SecurityScoreGauge
@@ -93,6 +94,7 @@ fun SecurityCenterScreen(
   diagnosticResult: String?,
   isRunningDiagnostic: Boolean,
   onRunDiagnostic: () -> Unit,
+  onRepairWifi: () -> Unit,
   onOpenSystemVpnSettings: () -> Unit,
   onSetMalwareShield: (Boolean) -> Unit,
   onSetPhishingGuard: (Boolean) -> Unit,
@@ -186,6 +188,11 @@ fun SecurityCenterScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                   )
+                  Text(
+                    text = "IF: ${networkAudit.interfaceName} • Wi-Fi DNS: ${networkAudit.underlyingDnsLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
                 }
               }
 
@@ -245,6 +252,13 @@ fun SecurityCenterScreen(
                   }
                   Spacer(modifier = Modifier.width(6.dp))
                   Text("Run Live Audit")
+                }
+
+                OutlinedButton(
+                  onClick = onRepairWifi,
+                  modifier = Modifier.testTag("repair_wifi_security_button")
+                ) {
+                  Text("Fix Wi-Fi")
                 }
 
                 OutlinedButton(
@@ -387,6 +401,7 @@ fun SecurityCenterScreen(
 
             VpnProtocol.entries.forEach { proto ->
               val selected = settings.protocol == proto
+              val locked = !settings.subscriptionTier.includes(proto.requiredTier)
               Surface(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -409,11 +424,36 @@ fun SecurityCenterScreen(
                   RadioButton(selected = selected, onClick = { onSetProtocol(proto) })
                   Spacer(modifier = Modifier.width(8.dp))
                   Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text = proto.displayName,
-                      style = MaterialTheme.typography.titleMedium,
-                      color = MaterialTheme.colorScheme.onBackground
-                    )
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      Text(
+                        text = proto.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                      )
+                      Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (proto.requiredTier == SubscriptionTier.FREE) {
+                          vpnColors.protectedGreen.copy(alpha = 0.16f)
+                        } else {
+                          vpnColors.warningAmber.copy(alpha = 0.16f)
+                        }
+                      ) {
+                        Text(
+                          text = if (locked) "PRO LOCKED" else proto.requiredTier.badgeLabel,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = if (proto.requiredTier == SubscriptionTier.FREE) {
+                            vpnColors.protectedGreen
+                          } else {
+                            vpnColors.warningAmber
+                          },
+                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                      }
+                    }
                     Text(
                       text = "${proto.cipherSuite} • Port ${proto.defaultPort}",
                       style = MaterialTheme.typography.labelSmall,

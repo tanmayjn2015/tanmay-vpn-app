@@ -15,35 +15,107 @@ enum class AppDesignTheme(val id: String, val displayName: String) {
   CRIMSON_STEALTH("crimson_stealth", "Crimson Stealth")
 }
 
+enum class SubscriptionTier(
+  val id: String,
+  val displayName: String,
+  val badgeLabel: String,
+  val monthlyPrice: String,
+  val annualPrice: String,
+  val annualSavingsLabel: String,
+  val tagline: String,
+  val features: List<String>
+) {
+  FREE(
+    id = "free",
+    displayName = "Free Shield",
+    badgeLabel = "FREE",
+    monthlyPrice = "$0",
+    annualPrice = "$0",
+    annualSavingsLabel = "Always Free",
+    tagline = "Essential encrypted DNS & Wi-Fi security for everyday browsing",
+    features = listOf(
+      "4 Global VPN Nodes (India, US, Netherlands)",
+      "Local DNS Shield & OpenVPN UDP",
+      "Malware, Phishing & Ad/Tracker Blocker",
+      "Wi-Fi Security Audit & DNS Auto-Fallback",
+      "Per-App Split Tunneling (up to 5 apps)"
+    )
+  ),
+  PRO(
+    id = "pro",
+    displayName = "Tanmay Pro",
+    badgeLabel = "PRO",
+    monthlyPrice = "$4.99/mo",
+    annualPrice = "$39.99/yr",
+    annualSavingsLabel = "Save 33%",
+    tagline = "High-speed global relays, WireGuard-Sec & full leak protection",
+    features = listOf(
+      "12+ Global High-Speed VPN Locations",
+      "WireGuard-Sec & IKEv2 / IPSec Protocols",
+      "Strict VPN Kill Switch & IPv6 Leak Guard",
+      "Unlimited Split Tunneling & Custom Blocklist",
+      "Low-Ping Gaming & Streaming Optimized Nodes"
+    )
+  ),
+  ULTRA(
+    id = "ultra",
+    displayName = "Ultra Security",
+    badgeLabel = "ULTRA",
+    monthlyPrice = "$8.99/mo",
+    annualPrice = "$69.99/yr",
+    annualSavingsLabel = "Save 35%",
+    tagline = "Maximum privacy with Double-Hop Core & multi-device protection",
+    features = listOf(
+      "All 15+ Nodes + Double-Hop Security Core",
+      "Zurich Vault, Stockholm & Reykjavik Relays",
+      "All 4 Tactical Themes & Deep Packet Audit",
+      "Priority Upstream Threat Intelligence DNS",
+      "Protected Multi-Device License (up to 10 devices)"
+    )
+  );
+
+  fun includes(required: SubscriptionTier): Boolean = this.ordinal >= required.ordinal
+}
+
+enum class BillingCycle(val id: String, val label: String) {
+  MONTHLY("monthly", "Monthly"),
+  ANNUAL("annual", "Annual")
+}
+
 enum class VpnProtocol(
   val displayName: String,
   val cipherSuite: String,
   val summary: String,
-  val defaultPort: Int
+  val defaultPort: Int,
+  val requiredTier: SubscriptionTier
 ) {
-  WIREGUARD(
-    displayName = "WireGuard-Sec",
-    cipherSuite = "ChaCha20-Poly1305 • BLAKE2s",
-    summary = "Ultra-fast kernel-grade handshake & modern cryptography",
-    defaultPort = 51820
-  ),
-  IKEV2(
-    displayName = "IKEv2 / IPSec",
-    cipherSuite = "AES-256-GCM • SHA-384",
-    summary = "Resilient mobility switching between Wi-Fi and 5G",
-    defaultPort = 500
+  DNS_SHIELD(
+    displayName = "Local DNS Shield",
+    cipherSuite = "Encrypted Resolver • Zero-Drop",
+    summary = "Low-battery DNS threat firewall with Wi-Fi auto-fallback",
+    defaultPort = 53,
+    requiredTier = SubscriptionTier.FREE
   ),
   OPENVPN_UDP(
     displayName = "OpenVPN UDP",
     cipherSuite = "AES-256-GCM • RSA-4096",
     summary = "Battle-tested firewall traversal over UDP",
-    defaultPort = 1194
+    defaultPort = 1194,
+    requiredTier = SubscriptionTier.FREE
   ),
-  DNS_SHIELD(
-    displayName = "Local DNS Shield",
-    cipherSuite = "Encrypted Resolver • Zero-Drop",
-    summary = "Low-battery DNS threat firewall with split tunneling",
-    defaultPort = 53
+  WIREGUARD(
+    displayName = "WireGuard-Sec",
+    cipherSuite = "ChaCha20-Poly1305 • BLAKE2s",
+    summary = "Ultra-fast kernel-grade handshake & modern cryptography",
+    defaultPort = 51820,
+    requiredTier = SubscriptionTier.PRO
+  ),
+  IKEV2(
+    displayName = "IKEv2 / IPSec",
+    cipherSuite = "AES-256-GCM • SHA-384",
+    summary = "Resilient mobility switching between Wi-Fi and 5G",
+    defaultPort = 500,
+    requiredTier = SubscriptionTier.PRO
   )
 }
 
@@ -86,6 +158,7 @@ enum class DnsResolverOption(
 
 enum class ServerRegion(val label: String) {
   ALL("All"),
+  FREE("Free"),
   AMERICAS("Americas"),
   EUROPE("Europe"),
   ASIA_PACIFIC("Asia-Pacific"),
@@ -106,6 +179,7 @@ data class VpnServerNode(
   val isAntiMalware: Boolean = false,
   val isStreaming: Boolean = false,
   val isGaming: Boolean = false,
+  val requiredTier: SubscriptionTier = SubscriptionTier.FREE,
   val suggestedDns: DnsResolverOption = DnsResolverOption.CLOUDFLARE
 ) {
   val fullName: String get() = "$country • $city"
@@ -142,28 +216,33 @@ data class VpnTelemetry(
 
 data class VpnSettingsState(
   val selectedServerId: String = "in-mum-01",
-  val protocol: VpnProtocol = VpnProtocol.WIREGUARD,
+  val protocol: VpnProtocol = VpnProtocol.DNS_SHIELD,
   val dnsResolver: DnsResolverOption = DnsResolverOption.QUAD9,
   val malwareShieldEnabled: Boolean = true,
   val adTrackerBlockerEnabled: Boolean = true,
   val phishingGuardEnabled: Boolean = true,
-  val killSwitchEnabled: Boolean = true,
+  val killSwitchEnabled: Boolean = false,
   val dnsLeakProtectionEnabled: Boolean = true,
   val ipv6LeakGuardEnabled: Boolean = true,
   val autoConnectOnLaunch: Boolean = false,
   val mtuSize: Int = 1400,
-  val favoriteServerIds: Set<String> = setOf("in-mum-01", "sg-sin-01", "ch-zrh-01"),
+  val favoriteServerIds: Set<String> = setOf("in-mum-01", "us-sjc-01", "nl-ams-01"),
   val bypassedPackages: Set<String> = emptySet(),
   val customBlockedDomains: Set<String> = emptySet(),
-  val designTheme: AppDesignTheme = AppDesignTheme.OBSIDIAN_EMERALD
+  val designTheme: AppDesignTheme = AppDesignTheme.OBSIDIAN_EMERALD,
+  val subscriptionTier: SubscriptionTier = SubscriptionTier.FREE,
+  val billingCycle: BillingCycle = BillingCycle.MONTHLY
 )
 
 data class NetworkSecurityAudit(
   val transportLabel: String,
+  val isWifiConnected: Boolean,
   val isInternetValidated: Boolean,
   val isVpnTransportActive: Boolean,
   val hasCaptivePortal: Boolean,
   val isMetered: Boolean,
+  val underlyingDnsLabel: String,
+  val interfaceName: String,
   val securityScore: Int,
   val activeProtectionsCount: Int,
   val totalProtectionsCount: Int,

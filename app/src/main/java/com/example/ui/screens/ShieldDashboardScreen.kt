@@ -95,6 +95,8 @@ fun ShieldDashboardScreen(
   onToggleAdTracker: (Boolean) -> Unit,
   onToggleKillSwitch: (Boolean) -> Unit,
   onCycleTheme: () -> Unit,
+  onOpenPlans: () -> Unit,
+  onRepairWifi: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val vpnColors = LocalVpnColors.current
@@ -179,11 +181,30 @@ fun ShieldDashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
               ) {
                 Column {
-                  Text(
-                    text = "TANMAY VPN",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                  )
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                      text = "TANMAY VPN",
+                      style = MaterialTheme.typography.titleLarge,
+                      color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                      shape = RoundedCornerShape(6.dp),
+                      color = vpnColors.telemetryCyanContainer,
+                      border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.45f)),
+                      modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenPlans)
+                        .testTag("dashboard_plan_badge")
+                    ) {
+                      Text(
+                        text = settings.subscriptionTier.badgeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = vpnColors.telemetryCyan,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                      )
+                    }
+                  }
                   Text(
                     text = settings.protocol.displayName,
                     style = MaterialTheme.typography.labelMedium,
@@ -597,21 +618,23 @@ fun ShieldDashboardScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = networkAudit.transportLabel,
+                text = "${networkAudit.transportLabel} (${networkAudit.interfaceName})",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
               )
               Text(
-                text = networkAudit.statusMessage,
+                text = "${networkAudit.statusMessage} • DNS ${networkAudit.underlyingDnsLabel}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
             }
-            Icon(
-              imageVector = Icons.Rounded.Public,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            FilledTonalButton(
+              onClick = onRepairWifi,
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("repair_wifi_button")
+            ) {
+              Text("Fix Wi-Fi", style = MaterialTheme.typography.labelLarge)
+            }
           }
         }
       }

@@ -4,8 +4,13 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
@@ -21,7 +26,9 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,13 +53,18 @@ class TanmayVpnService : VpnService() {
     private const val NOTIFICATION_ID = 1042
     private const val TUN_CLIENT_IP = "10.8.0.2"
     private const val TUN_DNS_IP = "10.8.0.1"
+    private const val TUN_CLIENT_IPV6 = "fd00:10:8::2"
+    private const val TUN_DNS_IPV6 = "fd00:10:8::1"
   }
 
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val writeMutex = Mutex()
+  private val underlyingWifiDnsIps = CopyOnWriteArrayList<String>()
+
   private var vpnInterface: ParcelFileDescriptor? = null
   private var packetLoopJob: Job? = null
   private var telemetryJob: Job? = null
+  private var networkCallback: ConnectivityManager.NetworkCallback? = null
   private lateinit var prefsRepository: VpnPreferencesRepository
   private var activeServerLabel: String = "Secure Node"
 
@@ -60,6 +72,7 @@ class TanmayVpnService : VpnService() {
     super.onCreate()
     prefsRepository = VpnPreferencesRepository(applicationContext)
     createNotificationChannel()
+    registerNetworkMonitor()
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -86,9 +99,84 @@ class TanmayVpnService : VpnService() {
   }
 
   override fun onDestroy() {
+    unregisterNetworkMonitor()
     closeTunnelResources()
     serviceScope.cancel()
     super.onDestroy()
+  }
+
+  private fun registerNetworkMonitor() {
+    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+    refreshUnderlyingWifiDns(cm)
+    val request = NetworkRequest.Builder()
+      .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+      .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+      .build()
+    val callback = object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) {
+        refreshUnderlyingWifiDns(cm)
+        updateUnderlyingTunnelNetworks()
+      }
+
+      override fun onLinkPropertiesChanged(
+        network: Network,
+        linkProperties: android.net.LinkProperties
+      ) {
+        refreshUnderlyingWifiDns(cm)
+      }
+
+      override fun onLost(network: Network) {
+        refreshUnderlyingWifiDns(cm)
+        updateUnderlyingTunnelNetworks()
+      }
+    }
+    try {
+      cm.registerNetworkCallback(request, callback)
+      networkCallback = callback
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun unregisterNetworkMonitor() {
+    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+    networkCallback?.let { cb ->
+      try {
+        cm.unregisterNetworkCallback(cb)
+      } catch (_: Exception) {
+      }
+    }
+    networkCallback = null
+  }
+
+  private fun refreshUnderlyingWifiDns(cm: ConnectivityManager) {
+    val foundDns = linkedSetOf<String>()
+    @Suppress("DEPRECATION")
+    val networks = cm.allNetworks
+    for (network in networks) {
+      val caps = cm.getNetworkCapabilities(network) ?: continue
+      if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+      if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+      val lp = cm.getLinkProperties(network) ?: continue
+      for (dns in lp.dnsServers) {
+        if (dns is Inet4Address) {
+          val ip = dns.hostAddress ?: continue
+          if (ip != TUN_DNS_IP && ip != TUN_CLIENT_IP) {
+            foundDns.add(ip)
+          }
+        }
+      }
+    }
+    underlyingWifiDnsIps.clear()
+    underlyingWifiDnsIps.addAll(foundDns)
+  }
+
+  private fun updateUnderlyingTunnelNetworks() {
+    if (vpnInterface != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+      try {
+        setUnderlyingNetworks(null)
+      } catch (_: Exception) {
+      }
+    }
   }
 
   private fun startTunnel() {
@@ -97,6 +185,8 @@ class TanmayVpnService : VpnService() {
 
     serviceScope.launch {
       try {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm != null) refreshUnderlyingWifiDns(cm)
         val settings = prefsRepository.settingsFlow.first()
         establishVpnInterface(settings)
       } catch (e: Exception) {
@@ -120,23 +210,25 @@ class TanmayVpnService : VpnService() {
       .addDnsServer(TUN_DNS_IP)
       .addRoute(TUN_DNS_IP, 32)
 
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      builder.setMetered(false)
+    }
+
     if (settings.ipv6LeakGuardEnabled) {
-      builder.addAddress("fd00:10:8::2", 128)
-      builder.addDnsServer("fd00:10:8::1")
-      builder.addRoute("fd00:10:8::1", 128)
+      builder.addAddress(TUN_CLIENT_IPV6, 128)
+      builder.addDnsServer(TUN_DNS_IPV6)
+      builder.addRoute(TUN_DNS_IPV6, 128)
     }
 
     if (!settings.killSwitchEnabled) {
       builder.allowBypass()
     }
 
-    // Apply real split tunneling by disallowing user-excluded apps
     settings.bypassedPackages.forEach { pkg ->
       if (pkg != packageName) {
         try {
           builder.addDisallowedApplication(pkg)
         } catch (_: Exception) {
-          // Package may have been uninstalled
         }
       }
     }
@@ -145,6 +237,8 @@ class TanmayVpnService : VpnService() {
       ?: throw IllegalStateException("VPN permission not granted by Android system.")
 
     vpnInterface = pfd
+    updateUnderlyingTunnelNetworks()
+
     val resolverIp = settings.dnsResolver.primaryIp
     VpnRuntimeController.resetSessionTelemetry(resolverIp)
     VpnRuntimeController.updateConnectionState(VpnConnectionState.CONNECTED)
@@ -161,7 +255,6 @@ class TanmayVpnService : VpnService() {
       val buffer = ByteArray(32767)
       var liveSettings = initialSettings
 
-      // Keep latest security settings synced while tunnel runs
       val settingsWatcher = launch {
         prefsRepository.settingsFlow.collect { updated ->
           liveSettings = updated
@@ -176,7 +269,7 @@ class TanmayVpnService : VpnService() {
             continue
           }
           val packetCopy = buffer.copyOf(bytesRead)
-          val parsed = DnsPacketProcessor.parseIpv4UdpDns(packetCopy, bytesRead) ?: continue
+          val parsed = DnsPacketProcessor.parseUdpDns(packetCopy, bytesRead) ?: continue
 
           launch {
             handleDnsQuery(parsed, liveSettings, output)
@@ -204,25 +297,37 @@ class TanmayVpnService : VpnService() {
       customBlockedDomains = settings.customBlockedDomains
     )
 
-    VpnRuntimeController.recordDnsEvent(
-      domain = parsed.queriedDomain,
-      action = verdict,
-      resolverIp = resolverIp
-    )
+    val dnsResponseBytes: ByteArray
+    val usedResolver: String
 
-    val dnsResponseBytes: ByteArray = if (verdict != DnsAction.ALLOWED) {
-      DnsPacketProcessor.buildBlockedDnsPayload(parsed.dnsPayload)
+    if (verdict != DnsAction.ALLOWED) {
+      dnsResponseBytes = DnsPacketProcessor.buildBlockedDnsPayload(parsed.dnsPayload)
+      usedResolver = "Firewall"
+      VpnRuntimeController.recordDnsEvent(
+        domain = parsed.queriedDomain,
+        action = verdict,
+        resolverIp = usedResolver
+      )
     } else {
-      forwardDnsUpstream(parsed.dnsPayload, resolverIp, settings.dnsResolver.secondaryIp)
-        ?: return
+      val upstream = forwardDnsUpstream(
+        queryPayload = parsed.dnsPayload,
+        primaryIp = resolverIp,
+        secondaryIp = settings.dnsResolver.secondaryIp
+      ) ?: return
+      dnsResponseBytes = upstream.first
+      usedResolver = upstream.second
+      VpnRuntimeController.recordDnsEvent(
+        domain = parsed.queriedDomain,
+        action = DnsAction.ALLOWED,
+        resolverIp = usedResolver
+      )
     }
 
-    val replyPacket = DnsPacketProcessor.buildIpv4UdpResponsePacket(parsed, dnsResponseBytes)
+    val replyPacket = DnsPacketProcessor.buildUdpResponsePacket(parsed, dnsResponseBytes)
     writeMutex.withLock {
       try {
         output.write(replyPacket)
       } catch (_: Exception) {
-        // Tunnel closed
       }
     }
   }
@@ -231,14 +336,18 @@ class TanmayVpnService : VpnService() {
     queryPayload: ByteArray,
     primaryIp: String,
     secondaryIp: String
-  ): ByteArray? {
-    val ips = listOf(primaryIp, secondaryIp)
-    for (ip in ips) {
+  ): Pair<ByteArray, String>? {
+    // Build resilient DNS candidate list:
+    // Chosen encrypted DNS -> secondary -> public fallback -> underlying Wi-Fi router DHCP DNS
+    val candidates = linkedSetOf(primaryIp, secondaryIp, "1.1.1.1", "8.8.8.8")
+    candidates.addAll(underlyingWifiDnsIps)
+
+    for (ip in candidates) {
       var socket: DatagramSocket? = null
       try {
         socket = DatagramSocket()
         protect(socket)
-        socket.soTimeout = 2200
+        socket.soTimeout = 1350
         val address = InetAddress.getByName(ip)
         val outPacket = DatagramPacket(queryPayload, queryPayload.size, address, 53)
         socket.send(outPacket)
@@ -246,9 +355,11 @@ class TanmayVpnService : VpnService() {
         val respBuffer = ByteArray(4096)
         val inPacket = DatagramPacket(respBuffer, respBuffer.size)
         socket.receive(inPacket)
-        return respBuffer.copyOf(inPacket.length)
+        if (inPacket.length >= 12) {
+          return respBuffer.copyOf(inPacket.length) to ip
+        }
       } catch (_: Exception) {
-        // Fallback to secondary DNS resolver
+        // Try next DNS candidate (including Wi-Fi local DHCP DNS)
       } finally {
         socket?.close()
       }
