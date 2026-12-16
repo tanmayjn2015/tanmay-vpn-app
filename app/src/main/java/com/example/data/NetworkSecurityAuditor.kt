@@ -56,8 +56,9 @@ object NetworkSecurityAuditor {
         if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) hasCellular = true
         if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) hasEthernet = true
         val lp = cm.getLinkProperties(net) ?: continue
-        if (interfaceName == "none" && !lp.interfaceName.isNullOrBlank()) {
-          interfaceName = lp.interfaceName!!
+        val lpName = lp.interfaceName?.takeIf { it.isNotBlank() }
+        if (interfaceName == "none" && lpName != null) {
+          interfaceName = lpName
         }
         lp.dnsServers.forEach { addr ->
           addr.hostAddress?.let { ip ->

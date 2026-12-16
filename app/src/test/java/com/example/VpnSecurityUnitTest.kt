@@ -156,4 +156,21 @@ class VpnSecurityUnitTest {
     assertEquals(53, ((replyPacket[40].toInt() and 0xFF) shl 8) or (replyPacket[41].toInt() and 0xFF))
     assertEquals(40000, ((replyPacket[42].toInt() and 0xFF) shl 8) or (replyPacket[43].toInt() and 0xFF))
   }
+
+  @Test
+  fun `auth crypto validates email password and verifies pbkdf2 salted hash`() {
+    assertEquals(null, com.example.auth.AuthCrypto.validateEmail("tanmay@example.com"))
+    assertNotNull(com.example.auth.AuthCrypto.validateEmail("invalid-email"))
+    assertEquals(null, com.example.auth.AuthCrypto.validatePassword("Shield2026"))
+    assertNotNull(com.example.auth.AuthCrypto.validatePassword("short"))
+    assertNotNull(com.example.auth.AuthCrypto.validatePassword("onlyletters"))
+
+    val salt1 = com.example.auth.AuthCrypto.generateSaltHex()
+    val salt2 = com.example.auth.AuthCrypto.generateSaltHex()
+    assertTrue(salt1 != salt2)
+
+    val hash1 = com.example.auth.AuthCrypto.hashPassword("Shield2026", salt1)
+    assertTrue(com.example.auth.AuthCrypto.verifyPassword("Shield2026", salt1, hash1))
+    assertEquals(false, com.example.auth.AuthCrypto.verifyPassword("WrongPass1", salt1, hash1))
+  }
 }

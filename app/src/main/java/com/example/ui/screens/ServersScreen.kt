@@ -29,8 +29,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -57,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.ServerRegion
 import com.example.model.SubscriptionTier
 import com.example.model.VpnServerNode
+import com.example.ui.components.NeonGlassCard
 import com.example.ui.theme.LocalVpnColors
 
 @Composable
@@ -304,21 +303,15 @@ private fun ServerNodeCard(
     else -> vpnColors.warningAmber
   }
 
-  Card(
+  NeonGlassCard(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(MaterialTheme.shapes.medium)
-      .clickable(onClick = onSelect)
       .testTag("server_card_${node.id}"),
     shape = MaterialTheme.shapes.medium,
-    colors = CardDefaults.cardColors(
-      containerColor = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh
-      else MaterialTheme.colorScheme.surface
-    ),
-    border = BorderStroke(
-      width = if (isSelected) 1.5.dp else 1.dp,
-      color = if (isSelected) vpnColors.protectedGreen else MaterialTheme.colorScheme.outline
-    )
+    glowAccent = if (isSelected) vpnColors.protectedGreen else vpnColors.telemetryCyan,
+    secondaryAccent = if (isSelected) vpnColors.telemetryCyan else vpnColors.electricBlue,
+    borderWidth = if (isSelected) 1.5.dp else 1.dp,
+    onClick = onSelect
   ) {
     Row(
       modifier = Modifier

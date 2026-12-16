@@ -177,4 +177,44 @@ class VpnPreferencesRepository(private val context: Context) {
   suspend fun setBillingCycle(cycle: BillingCycle) {
     context.vpnDataStore.edit { it[Keys.BILLING_CYCLE] = cycle.id }
   }
+
+  suspend fun applyCloudState(
+    selectedServerId: String,
+    protocol: VpnProtocol,
+    dnsResolver: DnsResolverOption,
+    malwareShieldEnabled: Boolean,
+    adTrackerBlockerEnabled: Boolean,
+    phishingGuardEnabled: Boolean,
+    killSwitchEnabled: Boolean,
+    dnsLeakProtectionEnabled: Boolean,
+    ipv6LeakGuardEnabled: Boolean,
+    autoConnectOnLaunch: Boolean,
+    mtuSize: Int,
+    favoriteServerIds: Set<String>,
+    bypassedPackages: Set<String>,
+    customBlockedDomains: Set<String>,
+    designTheme: AppDesignTheme,
+    subscriptionTier: SubscriptionTier,
+    billingCycle: BillingCycle
+  ) {
+    context.vpnDataStore.edit { prefs ->
+      prefs[Keys.SELECTED_SERVER_ID] = selectedServerId
+      prefs[Keys.PROTOCOL] = protocol.name
+      prefs[Keys.DNS_RESOLVER] = dnsResolver.id
+      prefs[Keys.MALWARE_SHIELD] = malwareShieldEnabled
+      prefs[Keys.AD_TRACKER_BLOCKER] = adTrackerBlockerEnabled
+      prefs[Keys.PHISHING_GUARD] = phishingGuardEnabled
+      prefs[Keys.KILL_SWITCH] = killSwitchEnabled
+      prefs[Keys.DNS_LEAK_PROTECTION] = dnsLeakProtectionEnabled
+      prefs[Keys.IPV6_LEAK_GUARD] = ipv6LeakGuardEnabled
+      prefs[Keys.AUTO_CONNECT] = autoConnectOnLaunch
+      prefs[Keys.MTU_SIZE] = mtuSize
+      prefs[Keys.FAVORITE_SERVERS] = favoriteServerIds
+      prefs[Keys.BYPASSED_PACKAGES] = bypassedPackages
+      prefs[Keys.CUSTOM_BLOCKED_DOMAINS] = customBlockedDomains
+      prefs[Keys.DESIGN_THEME] = designTheme.id
+      prefs[Keys.SUBSCRIPTION_TIER] = subscriptionTier.id
+      prefs[Keys.BILLING_CYCLE] = billingCycle.id
+    }
+  }
 }

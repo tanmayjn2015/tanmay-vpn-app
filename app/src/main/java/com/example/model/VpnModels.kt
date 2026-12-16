@@ -69,7 +69,7 @@ enum class SubscriptionTier(
     features = listOf(
       "All 15+ Nodes + Double-Hop Security Core",
       "Zurich Vault, Stockholm & Reykjavik Relays",
-      "All 4 Tactical Themes & Deep Packet Audit",
+      "All 5 Tactical & Neon Themes & Deep Packet Audit",
       "Priority Upstream Threat Intelligence DNS",
       "Protected Multi-Device License (up to 10 devices)"
     )
@@ -255,4 +255,22 @@ data class InstalledAppInfo(
   val packageName: String,
   val appName: String,
   val isBypassed: Boolean
+)
+
+data class VpnUserProfile(
+  val email: String,
+  val displayName: String,
+  val createdAtMs: Long,
+  val lastLoginAtMs: Long
+)
+
+data class AuthSessionState(
+  val isInitialized: Boolean = false,
+  val isLoggedIn: Boolean = false,
+  val currentUser: VpnUserProfile? = null,
+  val rememberedEmail: String = "",
+  val registeredAccountCount: Int = 0,
+  val isBusy: Boolean = false,
+  val errorMessage: String? = null,
+  val infoMessage: String? = null
 )

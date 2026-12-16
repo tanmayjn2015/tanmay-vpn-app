@@ -12,6 +12,8 @@ import com.example.billing.PlayBillingUiState
 import com.example.data.NetworkSecurityAuditor
 import com.example.data.VpnPreferencesRepository
 import com.example.data.VpnServerCatalog
+import com.example.firebase.CloudUserProfile
+import com.example.firebase.CloudVpnConfig
 import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
@@ -139,6 +141,57 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun clearUiNotice() {
     _uiNotice.value = null
+  }
+
+  fun applyCloudSyncedState(
+    profile: CloudUserProfile?,
+    config: CloudVpnConfig?
+  ): VpnSettingsState {
+    val current = settings.value
+    val next = VpnSettingsState(
+      selectedServerId = config?.selectedServerId?.ifBlank { current.selectedServerId }
+        ?: current.selectedServerId,
+      protocol = config?.resolvedProtocol() ?: current.protocol,
+      dnsResolver = config?.resolvedDnsResolver() ?: current.dnsResolver,
+      malwareShieldEnabled = config?.malwareShieldEnabled ?: current.malwareShieldEnabled,
+      adTrackerBlockerEnabled = config?.adTrackerBlockerEnabled ?: current.adTrackerBlockerEnabled,
+      phishingGuardEnabled = config?.phishingGuardEnabled ?: current.phishingGuardEnabled,
+      killSwitchEnabled = config?.killSwitchEnabled ?: current.killSwitchEnabled,
+      dnsLeakProtectionEnabled = config?.dnsLeakProtectionEnabled ?: current.dnsLeakProtectionEnabled,
+      ipv6LeakGuardEnabled = config?.ipv6LeakGuardEnabled ?: current.ipv6LeakGuardEnabled,
+      autoConnectOnLaunch = config?.autoConnectOnLaunch ?: current.autoConnectOnLaunch,
+      mtuSize = config?.mtuSize ?: current.mtuSize,
+      favoriteServerIds = config?.favoriteServerIds?.toSet() ?: current.favoriteServerIds,
+      bypassedPackages = config?.bypassedPackages?.toSet() ?: current.bypassedPackages,
+      customBlockedDomains = config?.customBlockedDomains?.toSet() ?: current.customBlockedDomains,
+      designTheme = profile?.resolvedTheme() ?: current.designTheme,
+      subscriptionTier = profile?.resolvedTier() ?: current.subscriptionTier,
+      billingCycle = profile?.resolvedBillingCycle() ?: current.billingCycle
+    )
+    if (next != current) {
+      viewModelScope.launch {
+        prefsRepo.applyCloudState(
+          selectedServerId = next.selectedServerId,
+          protocol = next.protocol,
+          dnsResolver = next.dnsResolver,
+          malwareShieldEnabled = next.malwareShieldEnabled,
+          adTrackerBlockerEnabled = next.adTrackerBlockerEnabled,
+          phishingGuardEnabled = next.phishingGuardEnabled,
+          killSwitchEnabled = next.killSwitchEnabled,
+          dnsLeakProtectionEnabled = next.dnsLeakProtectionEnabled,
+          ipv6LeakGuardEnabled = next.ipv6LeakGuardEnabled,
+          autoConnectOnLaunch = next.autoConnectOnLaunch,
+          mtuSize = next.mtuSize,
+          favoriteServerIds = next.favoriteServerIds,
+          bypassedPackages = next.bypassedPackages,
+          customBlockedDomains = next.customBlockedDomains,
+          designTheme = next.designTheme,
+          subscriptionTier = next.subscriptionTier,
+          billingCycle = next.billingCycle
+        )
+      }
+    }
+    return next
   }
 
   fun prepareVpnIntent(): Intent? = VpnService.prepare(appContext)

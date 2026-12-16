@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -53,7 +52,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -64,16 +67,28 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.auth.authStateFlow
+import com.example.auth.signOutFromFirebaseAndCredentials
+import com.example.firebase.FirebaseSyncRepository
+import com.example.firebase.UiState
 import com.example.model.AppDesignTheme
 import com.example.model.VpnConnectionState
+import com.example.model.VpnSettingsState
+import com.example.ui.CloudSyncViewModel
 import com.example.ui.VpnViewModel
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.PlansScreen
 import com.example.ui.screens.SecurityCenterScreen
 import com.example.ui.screens.ServersScreen
@@ -81,6 +96,11 @@ import com.example.ui.screens.ShieldDashboardScreen
 import com.example.ui.screens.SplitTunnelAndSettingsScreen
 import com.example.ui.theme.LocalVpnColors
 import com.example.ui.theme.TanmayVpnTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
 
 const val ROUTE_SHIELD = "shield"
 const val ROUTE_SERVERS = "servers"
@@ -135,12 +155,111 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
+  val auth = remember { Firebase.auth }
+  val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+  val vpnColors = LocalVpnColors.current
+  val snackbarHostState = remember { SnackbarHostState() }
+  val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
+
+  LaunchedEffect(uiNotice) {
+    val msg = uiNotice ?: return@LaunchedEffect
+    snackbarHostState.showSnackbar(
+      message = msg,
+      duration = SnackbarDuration.Short
+    )
+    viewModel.clearUiNotice()
+  }
+
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(MaterialTheme.colorScheme.background)
+  ) {
+    // Ambient futuristic cybersecurity neon glow backdrop
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            vpnColors.telemetryCyan.copy(alpha = 0.14f),
+            vpnColors.electricBlue.copy(alpha = 0.08f),
+            Color.Transparent
+          ),
+          center = Offset(size.width * 0.18f, size.height * 0.12f),
+          radius = size.maxDimension * 0.55f
+        ),
+        radius = size.maxDimension * 0.55f,
+        center = Offset(size.width * 0.18f, size.height * 0.12f)
+      )
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            vpnColors.accentMagenta.copy(alpha = 0.12f),
+            vpnColors.electricBlue.copy(alpha = 0.06f),
+            Color.Transparent
+          ),
+          center = Offset(size.width * 0.88f, size.height * 0.84f),
+          radius = size.maxDimension * 0.5f
+        ),
+        radius = size.maxDimension * 0.5f,
+        center = Offset(size.width * 0.88f, size.height * 0.84f)
+      )
+    }
+
+    val user = currentUser
+    if (user == null) {
+      Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+      ) { innerPadding ->
+        AuthScreen(
+          onAuthSuccess = { /* Reactive authStateFlow transitions automatically */ },
+          modifier = Modifier.padding(innerPadding)
+        )
+      }
+    } else {
+      key(user.uid) {
+        AuthenticatedVpnWorkspace(
+          user = user,
+          viewModel = viewModel
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AuthenticatedVpnWorkspace(
+  user: FirebaseUser,
+  viewModel: VpnViewModel
+) {
   val context = LocalContext.current
   val vpnColors = LocalVpnColors.current
   val navController = rememberNavController()
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route ?: ROUTE_SHIELD
   val snackbarHostState = remember { SnackbarHostState() }
+  val scope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+
+  val cloudSyncViewModel: CloudSyncViewModel = viewModel(
+    key = user.uid,
+    factory = viewModelFactory {
+      initializer {
+        val app = checkNotNull(this[APPLICATION_KEY]) {
+          "APPLICATION_KEY missing from CreationExtras"
+        }
+        val dbId = app.getString(R.string.firestore_database_id)
+        val db = FirebaseFirestore.getInstance(dbId)
+        CloudSyncViewModel(
+          repository = FirebaseSyncRepository(db),
+          currentUserId = user.uid,
+          initialDisplayName = user.displayName.orEmpty().ifBlank { "Tanmay VPN User" },
+          initialEmail = user.email
+        )
+      }
+    }
+  )
 
   val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
   val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -159,6 +278,38 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
   val isRunningDiagnostic by viewModel.isRunningDiagnostic.collectAsStateWithLifecycle()
   val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
   val billingState by viewModel.billingState.collectAsStateWithLifecycle()
+
+  val profileState by cloudSyncViewModel.profileState.collectAsStateWithLifecycle()
+  val configState by cloudSyncViewModel.configState.collectAsStateWithLifecycle()
+  val auditsState by cloudSyncViewModel.auditsState.collectAsStateWithLifecycle()
+  val workspaceReady by cloudSyncViewModel.workspaceReady.collectAsStateWithLifecycle()
+  val syncNotice by cloudSyncViewModel.syncNotice.collectAsStateWithLifecycle()
+
+  var lastSyncedSettings by remember(user.uid) { mutableStateOf<VpnSettingsState?>(null) }
+
+  LaunchedEffect(user.uid) {
+    cloudSyncViewModel.initializeWorkspaceIfNeeded(settings)
+  }
+
+  // Pull cloud updates into local VPN preferences cleanly
+  LaunchedEffect(profileState, configState) {
+    val profile = (profileState as? UiState.Success)?.data
+    val config = (configState as? UiState.Success)?.data
+    if (profile != null || config != null) {
+      val applied = viewModel.applyCloudSyncedState(profile, config)
+      lastSyncedSettings = applied
+    }
+  }
+
+  // Push local preference mutations to Firestore
+  LaunchedEffect(settings, workspaceReady) {
+    if (!workspaceReady) return@LaunchedEffect
+    if (settings == lastSyncedSettings) return@LaunchedEffect
+    delay(350L)
+    lastSyncedSettings = settings
+    cloudSyncViewModel.syncAllSettings(settings)
+  }
+
   val activity = context as? Activity
 
   val vpnPermissionLauncher = rememberLauncherForActivityResult(
@@ -226,9 +377,7 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
 
   fun openPlaySubscriptions() {
     try {
-      val uri = Uri.parse(
-        "https://play.google.com/store/account/subscriptions?package=${context.packageName}"
-      )
+      val uri = "https://play.google.com/store/account/subscriptions?package=${context.packageName}".toUri()
       context.startActivity(Intent(Intent.ACTION_VIEW, uri))
     } catch (_: Exception) {
     }
@@ -250,7 +399,16 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
     viewModel.clearUiNotice()
   }
 
-  LaunchedEffect(settings.autoConnectOnLaunch) {
+  LaunchedEffect(syncNotice) {
+    val msg = syncNotice ?: return@LaunchedEffect
+    snackbarHostState.showSnackbar(
+      message = msg,
+      duration = SnackbarDuration.Short
+    )
+    cloudSyncViewModel.clearSyncNotice()
+  }
+
+  LaunchedEffect(settings.autoConnectOnLaunch, user.uid) {
     if (settings.autoConnectOnLaunch &&
       connectionState == VpnConnectionState.DISCONNECTED &&
       viewModel.prepareVpnIntent() == null
@@ -259,42 +417,8 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
     }
   }
 
-  BoxWithConstraints(
-    modifier = Modifier
-      .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background)
-  ) {
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useNavRail = maxWidth >= 600.dp
-
-    // Ambient futuristic cybersecurity neon glow backdrop
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      drawCircle(
-        brush = Brush.radialGradient(
-          colors = listOf(
-            vpnColors.telemetryCyan.copy(alpha = 0.14f),
-            vpnColors.electricBlue.copy(alpha = 0.08f),
-            Color.Transparent
-          ),
-          center = Offset(size.width * 0.18f, size.height * 0.12f),
-          radius = size.maxDimension * 0.55f
-        ),
-        radius = size.maxDimension * 0.55f,
-        center = Offset(size.width * 0.18f, size.height * 0.12f)
-      )
-      drawCircle(
-        brush = Brush.radialGradient(
-          colors = listOf(
-            vpnColors.accentMagenta.copy(alpha = 0.12f),
-            vpnColors.electricBlue.copy(alpha = 0.06f),
-            Color.Transparent
-          ),
-          center = Offset(size.width * 0.88f, size.height * 0.84f),
-          radius = size.maxDimension * 0.5f
-        ),
-        radius = size.maxDimension * 0.5f,
-        center = Offset(size.width * 0.88f, size.height * 0.84f)
-      )
-    }
 
     Scaffold(
       containerColor = Color.Transparent,
@@ -340,7 +464,7 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
       ) {
         if (useNavRail) {
           NavigationRail(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
           ) {
             navTabs.forEach { tab ->
               val selected = currentRoute == tab.route
@@ -448,7 +572,10 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
                 dnsLogs = dnsLogs,
                 diagnosticResult = diagnosticResult,
                 isRunningDiagnostic = isRunningDiagnostic,
+                cloudAuditsState = auditsState,
                 onRunDiagnostic = viewModel::runSecurityDiagnostic,
+                onSaveCloudAudit = { cloudSyncViewModel.recordSecurityAudit(networkAudit) },
+                onDeleteCloudAudit = cloudSyncViewModel::deleteSecurityAudit,
                 onRepairWifi = viewModel::repairWifiTunnel,
                 onOpenSystemVpnSettings = { openSystemVpnSettings() },
                 onSetMalwareShield = viewModel::setMalwareShield,
@@ -474,8 +601,13 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
             }
 
             composable(ROUTE_APPS) {
+              val cloudProfile = (profileState as? UiState.Success)?.data
               SplitTunnelAndSettingsScreen(
                 settings = settings,
+                userDisplayName = cloudProfile?.displayName
+                  ?: user.displayName.orEmpty().ifBlank { "Tanmay VPN User" },
+                userEmail = cloudProfile?.email ?: user.email.orEmpty(),
+                isCloudSynced = workspaceReady,
                 installedApps = installedApps,
                 appSearchQuery = appSearch,
                 onAppSearchChange = viewModel::updateAppSearch,
@@ -483,7 +615,18 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
                 onSetAutoConnect = viewModel::setAutoConnect,
                 onSetMtuSize = viewModel::setMtuSize,
                 onSetDesignTheme = viewModel::setDesignTheme,
-                onOpenSystemVpnSettings = { openSystemVpnSettings() }
+                onOpenSystemVpnSettings = { openSystemVpnSettings() },
+                onSignOut = {
+                  if (connectionState == VpnConnectionState.CONNECTED ||
+                    connectionState == VpnConnectionState.CONNECTING
+                  ) {
+                    viewModel.disconnectVpn()
+                  }
+                  signOutFromFirebaseAndCredentials(
+                    credentialManager = credentialManager,
+                    scope = scope
+                  )
+                }
               )
             }
 

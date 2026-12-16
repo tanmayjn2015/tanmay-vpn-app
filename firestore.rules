@@ -1,0 +1,320 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isStringListBounded(val, maxLen) {
+      return val is list &&
+             val.size() <= maxLen &&
+             (val.size() == 0 || (val[0] is string && val[0].size() <= 200));
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidTheme(theme) {
+      return theme in [
+        'premium_neon',
+        'obsidian_emerald',
+        'cyber_cobalt',
+        'tactical_amber',
+        'crimson_stealth'
+      ];
+    }
+
+    function isValidTier(tier) {
+      return tier in ['free', 'pro', 'ultra'];
+    }
+
+    function isValidBillingCycle(cycle) {
+      return cycle in ['monthly', 'annual'];
+    }
+
+    function isValidProtocol(protocol) {
+      return protocol in ['DNS_SHIELD', 'OPENVPN_UDP', 'WIREGUARD', 'IKEV2'];
+    }
+
+    function isValidDnsResolver(dns) {
+      return dns in ['cloudflare', 'quad9', 'adguard', 'opendns'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
+             data.subscriptionTier is string && isValidTier(data.subscriptionTier) &&
+             data.billingCycle is string && isValidBillingCycle(data.billingCycle) &&
+             data.designTheme is string && isValidTheme(data.designTheme);
+    }
+
+    function isValidVpnConfig(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.selectedServerId is string && data.selectedServerId.size() >= 1 && data.selectedServerId.size() <= 64 &&
+             data.protocol is string && isValidProtocol(data.protocol) &&
+             data.dnsResolver is string && isValidDnsResolver(data.dnsResolver) &&
+             data.malwareShieldEnabled is bool &&
+             data.adTrackerBlockerEnabled is bool &&
+             data.phishingGuardEnabled is bool &&
+             data.killSwitchEnabled is bool &&
+             data.dnsLeakProtectionEnabled is bool &&
+             data.ipv6LeakGuardEnabled is bool &&
+             data.autoConnectOnLaunch is bool &&
+             data.mtuSize is int && data.mtuSize >= 576 && data.mtuSize <= 1500 &&
+             isStringListBounded(data.favoriteServerIds, 50) &&
+             isStringListBounded(data.bypassedPackages, 200) &&
+             isStringListBounded(data.customBlockedDomains, 200);
+    }
+
+    function isValidSecurityAudit(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.transportLabel is string && data.transportLabel.size() >= 1 && data.transportLabel.size() <= 64 &&
+             data.interfaceName is string && data.interfaceName.size() >= 1 && data.interfaceName.size() <= 64 &&
+             data.securityScore is int && data.securityScore >= 0 && data.securityScore <= 100 &&
+             data.activeProtectionsCount is int && data.activeProtectionsCount >= 0 && data.activeProtectionsCount <= 20 &&
+             data.totalProtectionsCount is int && data.totalProtectionsCount >= 0 && data.totalProtectionsCount <= 20 &&
+             data.wifiConnected is bool &&
+             data.vpnActive is bool &&
+             data.internetValidated is bool &&
+             data.captivePortal is bool &&
+             data.underlyingDnsLabel is string && data.underlyingDnsLabel.size() >= 1 && data.underlyingDnsLabel.size() <= 120 &&
+             data.statusMessage is string && data.statusMessage.size() >= 1 && data.statusMessage.size() <= 400;
+    }
+
+    // --- COLLECTION RULES ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'displayName',
+                         'subscriptionTier',
+                         'billingCycle',
+                         'designTheme',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'displayName',
+                         'email',
+                         'subscriptionTier',
+                         'billingCycle',
+                         'designTheme',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'designTheme', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['subscriptionTier', 'billingCycle', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName',
+                           'email',
+                           'subscriptionTier',
+                           'billingCycle',
+                           'designTheme',
+                           'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Synced VPN configuration subcollection
+      match /config/{configId} {
+        allow get: if isOwner(userId) && isValidId(configId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(configId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'selectedServerId',
+                           'protocol',
+                           'dnsResolver',
+                           'malwareShieldEnabled',
+                           'adTrackerBlockerEnabled',
+                           'phishingGuardEnabled',
+                           'killSwitchEnabled',
+                           'dnsLeakProtectionEnabled',
+                           'ipv6LeakGuardEnabled',
+                           'autoConnectOnLaunch',
+                           'mtuSize',
+                           'favoriteServerIds',
+                           'bypassedPackages',
+                           'customBlockedDomains',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'selectedServerId',
+                           'protocol',
+                           'dnsResolver',
+                           'malwareShieldEnabled',
+                           'adTrackerBlockerEnabled',
+                           'phishingGuardEnabled',
+                           'killSwitchEnabled',
+                           'dnsLeakProtectionEnabled',
+                           'ipv6LeakGuardEnabled',
+                           'autoConnectOnLaunch',
+                           'mtuSize',
+                           'favoriteServerIds',
+                           'bypassedPackages',
+                           'customBlockedDomains',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidVpnConfig(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(configId) &&
+                         isValidVpnConfig(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['selectedServerId', 'dnsResolver', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['protocol', 'mtuSize', 'autoConnectOnLaunch', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'malwareShieldEnabled',
+                             'adTrackerBlockerEnabled',
+                             'phishingGuardEnabled',
+                             'killSwitchEnabled',
+                             'dnsLeakProtectionEnabled',
+                             'ipv6LeakGuardEnabled',
+                             'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'favoriteServerIds',
+                             'bypassedPackages',
+                             'customBlockedDomains',
+                             'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'selectedServerId',
+                             'protocol',
+                             'dnsResolver',
+                             'malwareShieldEnabled',
+                             'adTrackerBlockerEnabled',
+                             'phishingGuardEnabled',
+                             'killSwitchEnabled',
+                             'dnsLeakProtectionEnabled',
+                             'ipv6LeakGuardEnabled',
+                             'autoConnectOnLaunch',
+                             'mtuSize',
+                             'favoriteServerIds',
+                             'bypassedPackages',
+                             'customBlockedDomains',
+                             'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(configId);
+      }
+
+      // Saved network & Wi-Fi security audit history subcollection
+      match /securityAudits/{auditId} {
+        allow get: if isOwner(userId) && isValidId(auditId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(auditId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'transportLabel',
+                           'interfaceName',
+                           'securityScore',
+                           'activeProtectionsCount',
+                           'totalProtectionsCount',
+                           'wifiConnected',
+                           'vpnActive',
+                           'internetValidated',
+                           'captivePortal',
+                           'underlyingDnsLabel',
+                           'statusMessage',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'transportLabel',
+                           'interfaceName',
+                           'securityScore',
+                           'activeProtectionsCount',
+                           'totalProtectionsCount',
+                           'wifiConnected',
+                           'vpnActive',
+                           'internetValidated',
+                           'captivePortal',
+                           'underlyingDnsLabel',
+                           'statusMessage',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidSecurityAudit(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(auditId) &&
+                         isValidSecurityAudit(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'transportLabel',
+                           'interfaceName',
+                           'securityScore',
+                           'activeProtectionsCount',
+                           'totalProtectionsCount',
+                           'wifiConnected',
+                           'vpnActive',
+                           'internetValidated',
+                           'captivePortal',
+                           'underlyingDnsLabel',
+                           'statusMessage',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(auditId);
+      }
+    }
+  }
+}

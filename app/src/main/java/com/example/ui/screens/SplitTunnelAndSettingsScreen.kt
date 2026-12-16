@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,17 +21,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,13 +49,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AppDesignTheme
 import com.example.model.InstalledAppInfo
 import com.example.model.VpnSettingsState
+import com.example.ui.components.NeonGlassCard
+import com.example.ui.components.NeonGradientButton
 import com.example.ui.theme.LocalVpnColors
 import com.example.ui.theme.themeAccentPreviewColor
 
@@ -61,6 +64,9 @@ import com.example.ui.theme.themeAccentPreviewColor
 @Composable
 fun SplitTunnelAndSettingsScreen(
   settings: VpnSettingsState,
+  userDisplayName: String,
+  userEmail: String,
+  isCloudSynced: Boolean,
   installedApps: List<InstalledAppInfo>,
   appSearchQuery: String,
   onAppSearchChange: (String) -> Unit,
@@ -69,6 +75,7 @@ fun SplitTunnelAndSettingsScreen(
   onSetMtuSize: (Int) -> Unit,
   onSetDesignTheme: (AppDesignTheme) -> Unit,
   onOpenSystemVpnSettings: () -> Unit,
+  onSignOut: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val vpnColors = LocalVpnColors.current
@@ -91,13 +98,136 @@ fun SplitTunnelAndSettingsScreen(
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-      // Visual Design Theme Studio Card
+      // Account & Cloud Sync Card
       item {
-        Card(
+        NeonGlassCard(
           modifier = Modifier.fillMaxWidth(),
           shape = MaterialTheme.shapes.medium,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          glowAccent = vpnColors.telemetryCyan,
+          secondaryAccent = vpnColors.accentMagenta
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Surface(
+                shape = CircleShape,
+                color = vpnColors.telemetryCyanContainer,
+                border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.6f)),
+                modifier = Modifier.size(44.dp)
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    tint = vpnColors.telemetryCyan,
+                    modifier = Modifier.size(28.dp)
+                  )
+                }
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = userDisplayName.ifBlank { "Tanmay VPN User" },
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onBackground
+                )
+                if (userEmail.isNotBlank()) {
+                  Text(
+                    text = userEmail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = vpnColors.telemetryCyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = vpnColors.protectedGreenContainer,
+                border = BorderStroke(1.dp, vpnColors.protectedGreen.copy(alpha = 0.5f))
+              ) {
+                Text(
+                  text = settings.subscriptionTier.badgeLabel,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = vpnColors.protectedGreen,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+              }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (isCloudSynced) vpnColors.protectedGreenContainer.copy(alpha = 0.5f)
+                else vpnColors.telemetryCyanContainer.copy(alpha = 0.5f),
+                border = BorderStroke(
+                  1.dp,
+                  if (isCloudSynced) vpnColors.protectedGreen.copy(alpha = 0.45f)
+                  else vpnColors.telemetryCyan.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.weight(1f)
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.CloudDone,
+                    contentDescription = null,
+                    tint = if (isCloudSynced) vpnColors.protectedGreen else vpnColors.telemetryCyan,
+                    modifier = Modifier.size(16.dp)
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = if (isCloudSynced) "Firestore Cloud Synced" else "Connecting Cloud...",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+
+              NeonGradientButton(
+                onClick = onSignOut,
+                gradientColors = listOf(vpnColors.electricBlue, vpnColors.accentMagenta),
+                glowColor = vpnColors.accentMagenta,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.testTag("sign_out_button")
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Rounded.Logout,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onBackground,
+                  modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Sign Out",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onBackground
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Visual Design Theme Studio Card
+      item {
+        NeonGlassCard(
+          modifier = Modifier.fillMaxWidth(),
+          shape = MaterialTheme.shapes.medium,
+          glowAccent = vpnColors.protectedGreen,
+          secondaryAccent = vpnColors.telemetryCyan
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -176,11 +306,11 @@ fun SplitTunnelAndSettingsScreen(
 
       // Tunnel Preferences Card
       item {
-        Card(
+        NeonGlassCard(
           modifier = Modifier.fillMaxWidth(),
           shape = MaterialTheme.shapes.medium,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          glowAccent = vpnColors.telemetryCyan,
+          secondaryAccent = vpnColors.electricBlue
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -171,7 +171,7 @@ class TanmayVpnService : VpnService() {
   }
 
   private fun updateUnderlyingTunnelNetworks() {
-    if (vpnInterface != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+    if (vpnInterface != null) {
       try {
         setUnderlyingNetworks(null)
       } catch (_: Exception) {

@@ -71,6 +71,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.firebase.CloudSecurityAudit
+import com.example.firebase.UiState
 import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.DnsResolverOption
@@ -94,7 +96,10 @@ fun SecurityCenterScreen(
   dnsLogs: List<DnsLogEntry>,
   diagnosticResult: String?,
   isRunningDiagnostic: Boolean,
+  cloudAuditsState: UiState<List<CloudSecurityAudit>>,
   onRunDiagnostic: () -> Unit,
+  onSaveCloudAudit: () -> Unit,
+  onDeleteCloudAudit: (String) -> Unit,
   onRepairWifi: () -> Unit,
   onOpenSystemVpnSettings: () -> Unit,
   onSetMalwareShield: (Boolean) -> Unit,
@@ -611,6 +616,130 @@ fun SecurityCenterScreen(
                       )
                     }
                   )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Cloud Security Audit History (Firestore)
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = MaterialTheme.shapes.medium,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Cloud Security Audit Log",
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                  text = "Synced per-device Wi-Fi & tunnel checks in Firestore",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+              OutlinedButton(
+                onClick = onSaveCloudAudit,
+                modifier = Modifier.testTag("save_cloud_audit_button")
+              ) {
+                Text("Save Snapshot")
+              }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+
+            when (cloudAuditsState) {
+              is UiState.Loading -> {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.padding(vertical = 8.dp)
+                ) {
+                  CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = "Syncing cloud security audits...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+              }
+
+              is UiState.Error -> {
+                Text(
+                  text = cloudAuditsState.message,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = vpnColors.dangerCrimson
+                )
+              }
+
+              is UiState.Success -> {
+                val audits = cloudAuditsState.data
+                if (audits.isEmpty()) {
+                  Text(
+                    text = "No cloud audit snapshots yet. Tap Save Snapshot or Run Live Audit to record one.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                } else {
+                  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    audits.take(5).forEach { audit ->
+                      val dateText = remember(audit.createdAt, audit.updatedAt) {
+                        val ts = audit.createdAt ?: audit.updatedAt
+                        if (ts != null) {
+                          SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(ts.toDate())
+                        } else {
+                          "Syncing..."
+                        }
+                      }
+                      Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                      ) {
+                        Row(
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                          verticalAlignment = Alignment.CenterVertically
+                        ) {
+                          Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                              text = "${audit.transportLabel} • Score ${audit.securityScore}/100",
+                              style = MaterialTheme.typography.labelLarge,
+                              color = if (audit.securityScore >= 85) vpnColors.protectedGreen else vpnColors.warningAmber
+                            )
+                            Text(
+                              text = "$dateText • DNS: ${audit.underlyingDnsLabel}",
+                              style = MaterialTheme.typography.labelSmall,
+                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis
+                            )
+                          }
+                          IconButton(
+                            onClick = { onDeleteCloudAudit(audit.id) },
+                            modifier = Modifier.testTag("delete_cloud_audit_${audit.id}")
+                          ) {
+                            Icon(
+                              imageVector = Icons.Rounded.DeleteOutline,
+                              contentDescription = "Delete cloud audit",
+                              tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
