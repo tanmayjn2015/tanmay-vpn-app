@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_vpn_logo_fg"
+        android:drawable="@drawable/ic_tanmay_launcher_fg"
         android:gravity="center" />
 </layer-list>
