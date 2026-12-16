@@ -94,7 +94,8 @@ fun SplitTunnelAndSettingsScreen(
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 680.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .testTag("split_tunnel_list"),
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

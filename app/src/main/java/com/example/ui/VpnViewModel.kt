@@ -99,6 +99,15 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   private val _activePreset = MutableStateFlow<SecurityPreset?>(SecurityPreset.BALANCED)
   val activePreset: StateFlow<SecurityPreset?> = _activePreset
 
+  private val _isApplyingCloudState = MutableStateFlow(false)
+  val isApplyingCloudState: StateFlow<Boolean> = _isApplyingCloudState
+
+  private val _dnsLatencies = MutableStateFlow<Map<DnsResolverOption, Int?>>(emptyMap())
+  val dnsLatencies: StateFlow<Map<DnsResolverOption, Int?>> = _dnsLatencies
+
+  private val _isProbingDns = MutableStateFlow(false)
+  val isProbingDns: StateFlow<Boolean> = _isProbingDns
+
   private val _uiNotice = MutableStateFlow<String?>(null)
   val uiNotice: StateFlow<String?> = _uiNotice
 
@@ -161,6 +170,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     pingAllServers()
+    probeDnsResolvers()
     playBillingManager.startConnection()
   }
 
@@ -205,30 +215,35 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     )
     if (next != current) {
       viewModelScope.launch {
-        prefsRepo.applyCloudState(
-          selectedServerId = next.selectedServerId,
-          protocol = next.protocol,
-          dnsResolver = next.dnsResolver,
-          malwareShieldEnabled = next.malwareShieldEnabled,
-          adTrackerBlockerEnabled = next.adTrackerBlockerEnabled,
-          phishingGuardEnabled = next.phishingGuardEnabled,
-          cryptoMinerGuardEnabled = next.cryptoMinerGuardEnabled,
-          socialTrackerBlockerEnabled = next.socialTrackerBlockerEnabled,
-          familySafeFilterEnabled = next.familySafeFilterEnabled,
-          dohEncryptedDnsEnabled = next.dohEncryptedDnsEnabled,
-          killSwitchEnabled = next.killSwitchEnabled,
-          dnsLeakProtectionEnabled = next.dnsLeakProtectionEnabled,
-          ipv6LeakGuardEnabled = next.ipv6LeakGuardEnabled,
-          autoConnectOnLaunch = next.autoConnectOnLaunch,
-          mtuSize = next.mtuSize,
-          favoriteServerIds = next.favoriteServerIds,
-          bypassedPackages = next.bypassedPackages,
-          customBlockedDomains = next.customBlockedDomains,
-          customAllowedDomains = next.customAllowedDomains,
-          designTheme = next.designTheme,
-          subscriptionTier = next.subscriptionTier,
-          billingCycle = next.billingCycle
-        )
+        _isApplyingCloudState.value = true
+        try {
+          prefsRepo.applyCloudState(
+            selectedServerId = next.selectedServerId,
+            protocol = next.protocol,
+            dnsResolver = next.dnsResolver,
+            malwareShieldEnabled = next.malwareShieldEnabled,
+            adTrackerBlockerEnabled = next.adTrackerBlockerEnabled,
+            phishingGuardEnabled = next.phishingGuardEnabled,
+            cryptoMinerGuardEnabled = next.cryptoMinerGuardEnabled,
+            socialTrackerBlockerEnabled = next.socialTrackerBlockerEnabled,
+            familySafeFilterEnabled = next.familySafeFilterEnabled,
+            dohEncryptedDnsEnabled = next.dohEncryptedDnsEnabled,
+            killSwitchEnabled = next.killSwitchEnabled,
+            dnsLeakProtectionEnabled = next.dnsLeakProtectionEnabled,
+            ipv6LeakGuardEnabled = next.ipv6LeakGuardEnabled,
+            autoConnectOnLaunch = next.autoConnectOnLaunch,
+            mtuSize = next.mtuSize,
+            favoriteServerIds = next.favoriteServerIds,
+            bypassedPackages = next.bypassedPackages,
+            customBlockedDomains = next.customBlockedDomains,
+            customAllowedDomains = next.customAllowedDomains,
+            designTheme = next.designTheme,
+            subscriptionTier = next.subscriptionTier,
+            billingCycle = next.billingCycle
+          )
+        } finally {
+          _isApplyingCloudState.value = false
+        }
       }
     }
     return next
@@ -237,38 +252,50 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   fun prepareVpnIntent(): Intent? = VpnService.prepare(appContext)
 
   fun connectVpn() {
+    if (prepareVpnIntent() != null) {
+      _uiNotice.value = "Grant Android VPN permission to activate the tunnel."
+      return
+    }
     val server = selectedServer.value
     val intent = Intent(appContext, TanmayVpnService::class.java).apply {
       action = TanmayVpnService.ACTION_CONNECT
       putExtra(TanmayVpnService.EXTRA_SERVER_NAME, server.fullName)
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      appContext.startForegroundService(intent)
-    } else {
-      appContext.startService(intent)
-    }
+    startVpnServiceSafely(intent, foreground = true)
   }
 
   fun disconnectVpn() {
     val intent = Intent(appContext, TanmayVpnService::class.java).apply {
       action = TanmayVpnService.ACTION_DISCONNECT
     }
-    appContext.startService(intent)
+    startVpnServiceSafely(intent, foreground = false)
+  }
+
+  private fun startVpnServiceSafely(intent: Intent, foreground: Boolean) {
+    try {
+      if (foreground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        appContext.startForegroundService(intent)
+      } else {
+        appContext.startService(intent)
+      }
+    } catch (e: Exception) {
+      VpnRuntimeController.updateConnectionState(
+        VpnConnectionState.ERROR,
+        e.localizedMessage ?: "Unable to control VPN service"
+      )
+      _uiNotice.value = "Unable to update VPN service state: ${e.localizedMessage ?: "try again"}"
+    }
   }
 
   fun repairWifiTunnel() {
     viewModelScope.launch {
       _isRunningDiagnostic.value = true
-      if (connectionState.value == VpnConnectionState.CONNECTED) {
+      if (connectionState.value == VpnConnectionState.CONNECTED && prepareVpnIntent() == null) {
         val intent = Intent(appContext, TanmayVpnService::class.java).apply {
           action = TanmayVpnService.ACTION_RELOAD
           putExtra(TanmayVpnService.EXTRA_SERVER_NAME, selectedServer.value.fullName)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-          appContext.startForegroundService(intent)
-        } else {
-          appContext.startService(intent)
-        }
+        startVpnServiceSafely(intent, foreground = true)
         delay(600L)
       }
       val (_, message) = NetworkSecurityAuditor.runLiveSecurityDiagnostic()
@@ -281,6 +308,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       _uiNotice.value = "Wi-Fi DNS & tunnel routes refreshed"
       _isRunningDiagnostic.value = false
       pingAllServers()
+      probeDnsResolvers()
     }
   }
 
@@ -634,6 +662,27 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun clearDnsLogs() {
     VpnRuntimeController.clearLogs()
+  }
+
+  fun probeDnsResolvers() {
+    if (_isProbingDns.value) return
+    viewModelScope.launch {
+      _isProbingDns.value = true
+      _dnsLatencies.value = CyberNetworkTools.probeAllDnsResolvers()
+      _isProbingDns.value = false
+    }
+  }
+
+  fun buildShareableSecurityReport(): String {
+    return CyberNetworkTools.buildDiagnosticShareReport(
+      connectionState = connectionState.value,
+      selectedServer = selectedServer.value,
+      settings = settings.value,
+      audit = networkAudit.value,
+      dnsLogs = dnsLogs.value,
+      publicIpReport = publicIpReport.value,
+      speedBenchmark = speedBenchmark.value
+    )
   }
 
   fun runSecurityDiagnostic() {

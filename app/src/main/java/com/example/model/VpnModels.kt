@@ -284,7 +284,9 @@ data class NetworkSecurityAudit(
   val linkUpstreamMbps: Int = 0,
   val mtu: Int = 0,
   val isPrivateDnsActive: Boolean = false,
-  val privateDnsServer: String? = null
+  val privateDnsServer: String? = null,
+  val hasConflictingVpn: Boolean = false,
+  val hasPrivateDnsConflict: Boolean = false
 )
 
 data class PublicIpReport(

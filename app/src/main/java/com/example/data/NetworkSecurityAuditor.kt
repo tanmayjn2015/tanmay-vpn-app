@@ -112,7 +112,13 @@ object NetworkSecurityAuditor {
       underlyingDnsServers.take(2).joinToString(", ")
     }
 
-    val tunnelActive = connectionState == VpnConnectionState.CONNECTED || hasVpnTransport
+    val hasConflictingVpn = hasVpnTransport &&
+      connectionState != VpnConnectionState.CONNECTED &&
+      connectionState != VpnConnectionState.CONNECTING &&
+      connectionState != VpnConnectionState.DISCONNECTING
+    val hasPrivateDnsConflict = privateDnsActive && !privateDnsServer.isNullOrBlank()
+    val tunnelActive = connectionState == VpnConnectionState.CONNECTED ||
+      (hasVpnTransport && !hasConflictingVpn)
 
     val protections = listOf(
       tunnelActive,
@@ -140,10 +146,17 @@ object NetworkSecurityAuditor {
     if (settings.ipv6LeakGuardEnabled) score += 5
     if (hasCaptivePortal) score -= 20
     if (hasWifi && !tunnelActive) score -= 10
+    if (hasConflictingVpn) score -= 10
     score = score.coerceIn(0, 100)
 
     val recommendations = buildList {
-      if (!tunnelActive) {
+      if (hasConflictingVpn) {
+        add("Another VPN app is holding Android's single VPN slot. Disconnect the other VPN or switch in system VPN Settings.")
+      }
+      if (hasPrivateDnsConflict) {
+        add("Android Private DNS (${privateDnsServer}) is active and can bypass local DNS firewall filtering. Set Private DNS to Automatic or Off.")
+      }
+      if (!tunnelActive && !hasConflictingVpn) {
         add("Connect TANMAY VPN tunnel to encrypt Wi-Fi DNS lookups and block trackers.")
       }
       if (hasCaptivePortal) {
@@ -170,7 +183,9 @@ object NetworkSecurityAuditor {
     }
 
     val statusMessage = when {
+      hasConflictingVpn -> "External VPN Active • Slot Conflict Detected"
       hasCaptivePortal -> "Unverified Captive Portal Wi-Fi"
+      tunnelActive && hasPrivateDnsConflict -> "VPN Active • Private DNS Override Detected"
       tunnelActive && hasWifi && isValidated -> "Wi-Fi Validated • Encrypted VPN Active"
       tunnelActive && score >= 90 -> "Hardened Perimeter • Maximum Protection"
       tunnelActive -> "VPN Tunnel Active • DoH & Threat Filtered"
@@ -196,7 +211,9 @@ object NetworkSecurityAuditor {
       linkUpstreamMbps = linkUpMbps,
       mtu = if (detectedMtu > 0) detectedMtu else settings.mtuSize,
       isPrivateDnsActive = privateDnsActive,
-      privateDnsServer = privateDnsServer
+      privateDnsServer = privateDnsServer,
+      hasConflictingVpn = hasConflictingVpn,
+      hasPrivateDnsConflict = hasPrivateDnsConflict
     )
   }
 

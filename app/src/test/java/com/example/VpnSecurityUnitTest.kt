@@ -5,6 +5,7 @@ import com.example.vpn.DnsPacketProcessor
 import com.example.vpn.ThreatBlocklist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -203,6 +204,48 @@ class VpnSecurityUnitTest {
     assertEquals(2, replyPacket[39].toInt())
     assertEquals(53, ((replyPacket[40].toInt() and 0xFF) shl 8) or (replyPacket[41].toInt() and 0xFF))
     assertEquals(40000, ((replyPacket[42].toInt() and 0xFF) shl 8) or (replyPacket[43].toInt() and 0xFF))
+  }
+
+  @Test
+  fun `dns packet processor safely rejects malformed and out of bounds packets`() {
+    // Too short
+    assertNull(DnsPacketProcessor.parseUdpDns(ByteArray(10), 10))
+
+    // Declared length exceeds buffer
+    val tinyIpv4 = ByteArray(28).apply { this[0] = 0x45 }
+    assertNull(DnsPacketProcessor.parseUdpDns(tinyIpv4, 200))
+
+    // Invalid IHL (< 20 bytes)
+    val badIhl = ByteArray(64).apply {
+      this[0] = 0x42
+      this[9] = 17
+    }
+    assertNull(DnsPacketProcessor.parseIpv4UdpDns(badIhl, badIhl.size))
+
+    // Malformed UDP length (< 8 bytes) on port 53
+    val badUdpLen = ByteArray(64).apply {
+      this[0] = 0x45
+      this[9] = 17
+      this[22] = 0
+      this[23] = 53
+      this[24] = 0
+      this[25] = 4 // udpLength = 4 < 8
+    }
+    assertNull(DnsPacketProcessor.parseIpv4UdpDns(badUdpLen, badUdpLen.size))
+
+    // IPv6 packet with length < 48 or udpLength < 8
+    val shortV6 = ByteArray(40).apply { this[0] = 0x60 }
+    assertNull(DnsPacketProcessor.parseUdpDns(shortV6, shortV6.size))
+
+    val badV6Udp = ByteArray(64).apply {
+      this[0] = 0x60
+      this[6] = 17
+      this[42] = 0
+      this[43] = 53
+      this[44] = 0
+      this[45] = 2 // udpLength = 2 < 8
+    }
+    assertNull(DnsPacketProcessor.parseIpv6UdpDns(badV6Udp, badV6Udp.size))
   }
 
   @Test

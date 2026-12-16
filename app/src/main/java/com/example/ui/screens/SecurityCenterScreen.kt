@@ -110,12 +110,16 @@ fun SecurityCenterScreen(
   isRunningSpeedTest: Boolean,
   domainCheckResult: DomainCheckResult?,
   isInspectingDomain: Boolean,
+  dnsLatencies: Map<DnsResolverOption, Int?>,
+  isProbingDns: Boolean,
   cloudAuditsState: UiState<List<CloudSecurityAudit>>,
   cloudSpeedTestsState: UiState<List<CloudSpeedBenchmark>>,
   onRunDiagnostic: () -> Unit,
   onRunSpeedTest: () -> Unit,
   onDeleteCloudSpeedTest: (String) -> Unit,
   onInspectDomain: (String) -> Unit,
+  onProbeDnsResolvers: () -> Unit,
+  onShareDiagnosticReport: () -> Unit,
   onSaveCloudAudit: () -> Unit,
   onDeleteCloudAudit: (String) -> Unit,
   onRepairWifi: () -> Unit,
@@ -143,14 +147,28 @@ fun SecurityCenterScreen(
   var customDomainInput by remember { mutableStateOf("") }
   var domainInspectorInput by remember { mutableStateOf("") }
   var showBlockedLogsOnly by remember { mutableStateOf(false) }
+  var dnsLogSearchQuery by remember { mutableStateOf("") }
 
-  val displayedLogs = remember(dnsLogs, showBlockedLogsOnly) {
-    val filtered = if (showBlockedLogsOnly) {
-      dnsLogs.filter { it.action != DnsAction.ALLOWED }
-    } else {
-      dnsLogs
+  val displayedLogs = remember(dnsLogs, showBlockedLogsOnly, dnsLogSearchQuery) {
+    val cleanQuery = dnsLogSearchQuery.trim().lowercase()
+    dnsLogs
+      .asSequence()
+      .filter { !showBlockedLogsOnly || it.action != DnsAction.ALLOWED }
+      .filter { cleanQuery.isEmpty() || it.domain.lowercase().contains(cleanQuery) }
+      .take(40)
+      .toList()
+  }
+
+  val firewallStats = remember(dnsLogs) {
+    val blocked = dnsLogs.count { it.action != DnsAction.ALLOWED }
+    val allowed = dnsLogs.size - blocked
+    val malware = dnsLogs.count { it.action == DnsAction.BLOCKED_MALWARE }
+    val phishing = dnsLogs.count { it.action == DnsAction.BLOCKED_PHISHING }
+    val trackers = dnsLogs.count {
+      it.action == DnsAction.BLOCKED_TRACKER || it.action == DnsAction.BLOCKED_SOCIAL
     }
-    filtered.take(25)
+    val crypto = dnsLogs.count { it.action == DnsAction.BLOCKED_CRYPTO }
+    listOf(allowed, blocked, malware, phishing, trackers, crypto)
   }
 
   Box(
@@ -160,7 +178,8 @@ fun SecurityCenterScreen(
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 680.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .testTag("security_center_list"),
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -318,6 +337,23 @@ fun SecurityCenterScreen(
                   Spacer(modifier = Modifier.width(4.dp))
                   Text("Always-On")
                 }
+              }
+
+              Spacer(modifier = Modifier.height(8.dp))
+
+              OutlinedButton(
+                onClick = onShareDiagnosticReport,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("export_security_report_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Share,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Export Security & Telemetry Report")
               }
 
               if (!diagnosticResult.isNullOrBlank()) {
@@ -826,15 +862,34 @@ fun SecurityCenterScreen(
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-              text = "Upstream Security DNS & DoH Resolver",
-              style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onBackground
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = "Upstream Security DNS & DoH Resolver",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f)
+              )
+              OutlinedButton(
+                onClick = onProbeDnsResolvers,
+                enabled = !isProbingDns,
+                modifier = Modifier.testTag("probe_dns_button")
+              ) {
+                if (isProbingDns) {
+                  CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                } else {
+                  Text("Ping DNS")
+                }
+              }
+            }
             Spacer(modifier = Modifier.height(8.dp))
 
             DnsResolverOption.entries.forEach { resolver ->
               val selected = settings.dnsResolver == resolver
+              val latencyMs = dnsLatencies[resolver]
               Surface(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -859,18 +914,43 @@ fun SecurityCenterScreen(
                   Column(modifier = Modifier.weight(1f)) {
                     Row(
                       modifier = Modifier.fillMaxWidth(),
-                      horizontalArrangement = Arrangement.SpaceBetween
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically
                     ) {
                       Text(
                         text = resolver.displayName,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
                       )
-                      Text(
-                        text = resolver.primaryIp,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = vpnColors.protectedGreen
-                      )
+                      Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                      ) {
+                        if (latencyMs != null) {
+                          val pingColor = when {
+                            latencyMs < 60 -> vpnColors.protectedGreen
+                            latencyMs < 140 -> vpnColors.telemetryCyan
+                            else -> vpnColors.warningAmber
+                          }
+                          Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = pingColor.copy(alpha = 0.16f)
+                          ) {
+                            Text(
+                              text = "${latencyMs}ms",
+                              style = MaterialTheme.typography.labelSmall,
+                              color = pingColor,
+                              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                          }
+                        }
+                        Text(
+                          text = resolver.primaryIp,
+                          style = MaterialTheme.typography.labelMedium,
+                          color = vpnColors.protectedGreen
+                        )
+                      }
                     }
                     Text(
                       text = resolver.description,
@@ -1126,42 +1206,98 @@ fun SecurityCenterScreen(
         }
       }
 
-      // Live DNS & Threat Inspection Log Header
+      // Live DNS & Threat Inspection Analytics + Log Search Header
       item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Column {
-            Text(
-              text = "Live DNS & Threat Log",
-              style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-              text = "${dnsLogs.size} recent queries inspected",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(
-              selected = showBlockedLogsOnly,
-              onClick = { showBlockedLogsOnly = !showBlockedLogsOnly },
-              label = { Text("Blocked Only") }
-            )
-            IconButton(
-              onClick = onClearLogs,
-              modifier = Modifier.testTag("clear_logs_button")
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = "Clear logs",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(modifier = Modifier.fillMaxWidth()) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column {
+              Text(
+                text = "Live DNS & Threat Log",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+              Text(
+                text = "${dnsLogs.size} recent queries • ${firewallStats[1]} blocked • ${firewallStats[0]} allowed",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
               )
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              FilterChip(
+                selected = showBlockedLogsOnly,
+                onClick = { showBlockedLogsOnly = !showBlockedLogsOnly },
+                modifier = Modifier.testTag("blocked_logs_only_chip"),
+                label = { Text("Blocked Only") }
+              )
+              IconButton(
+                onClick = onClearLogs,
+                modifier = Modifier.testTag("clear_logs_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.DeleteOutline,
+                  contentDescription = "Clear logs",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
           }
+
+          if (dnsLogs.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              Surface(shape = RoundedCornerShape(8.dp), color = vpnColors.dangerCrimsonContainer) {
+                Text(
+                  text = "Malware ${firewallStats[2]}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = vpnColors.dangerCrimson,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+              }
+              Surface(shape = RoundedCornerShape(8.dp), color = vpnColors.warningAmberContainer) {
+                Text(
+                  text = "Phishing ${firewallStats[3]}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = vpnColors.warningAmber,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+              }
+              Surface(shape = RoundedCornerShape(8.dp), color = vpnColors.telemetryCyanContainer) {
+                Text(
+                  text = "Trackers ${firewallStats[4]}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = vpnColors.telemetryCyan,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+              }
+              Surface(shape = RoundedCornerShape(8.dp), color = vpnColors.protectedGreenContainer) {
+                Text(
+                  text = "Crypto ${firewallStats[5]}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = vpnColors.protectedGreen,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(8.dp))
+          OutlinedTextField(
+            value = dnsLogSearchQuery,
+            onValueChange = { dnsLogSearchQuery = it },
+            placeholder = { Text("Filter DNS log by domain...") },
+            singleLine = true,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("dns_log_search_input"),
+            shape = MaterialTheme.shapes.small
+          )
         }
       }
 

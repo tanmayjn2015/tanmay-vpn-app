@@ -43,7 +43,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 
 class TanmayVpnService : VpnService() {
 
@@ -63,11 +65,13 @@ class TanmayVpnService : VpnService() {
 
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val writeMutex = Mutex()
+  private val dnsQuerySemaphore = Semaphore(24)
   private val underlyingWifiDnsIps = CopyOnWriteArrayList<String>()
 
   @Volatile
   private var underlyingNonVpnNetwork: Network? = null
 
+  @Volatile
   private var vpnInterface: ParcelFileDescriptor? = null
   private var packetLoopJob: Job? = null
   private var telemetryJob: Job? = null
@@ -188,9 +192,18 @@ class TanmayVpnService : VpnService() {
 
   private fun updateUnderlyingTunnelNetworks() {
     if (vpnInterface != null) {
+      val preferred = underlyingNonVpnNetwork
       try {
-        setUnderlyingNetworks(null)
+        if (preferred != null) {
+          setUnderlyingNetworks(arrayOf(preferred))
+        } else {
+          setUnderlyingNetworks(null)
+        }
       } catch (_: Exception) {
+        try {
+          setUnderlyingNetworks(null)
+        } catch (_: Exception) {
+        }
       }
     }
   }
@@ -288,7 +301,9 @@ class TanmayVpnService : VpnService() {
           val parsed = DnsPacketProcessor.parseUdpDns(packetCopy, bytesRead) ?: continue
 
           launch {
-            handleDnsQuery(parsed, liveSettings, output)
+            dnsQuerySemaphore.withPermit {
+              handleDnsQuery(parsed, liveSettings, output)
+            }
           }
         }
       } catch (_: Exception) {
@@ -344,9 +359,11 @@ class TanmayVpnService : VpnService() {
 
     val replyPacket = DnsPacketProcessor.buildUdpResponsePacket(parsed, dnsResponseBytes)
     writeMutex.withLock {
-      try {
-        output.write(replyPacket)
-      } catch (_: Exception) {
+      if (vpnInterface != null) {
+        try {
+          output.write(replyPacket)
+        } catch (_: Exception) {
+        }
       }
     }
   }
@@ -487,7 +504,7 @@ class TanmayVpnService : VpnService() {
 
   private fun createNotificationChannel() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val manager = getSystemService(NotificationManager::class.java)
+      val manager = getSystemService(NotificationManager::class.java) ?: return
       val channel = NotificationChannel(
         CHANNEL_ID,
         getString(R.string.vpn_channel_name),
@@ -535,20 +552,27 @@ class TanmayVpnService : VpnService() {
   }
 
   private fun promoteToForeground(statusText: String) {
-    val notification = buildNotification(statusText)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      startForeground(
-        NOTIFICATION_ID,
-        notification,
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-      )
-    } else {
-      startForeground(NOTIFICATION_ID, notification)
+    try {
+      val notification = buildNotification(statusText)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        startForeground(
+          NOTIFICATION_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        )
+      } else {
+        startForeground(NOTIFICATION_ID, notification)
+      }
+    } catch (_: Exception) {
     }
   }
 
   private fun updateNotification(statusText: String) {
-    val manager = getSystemService(NotificationManager::class.java)
-    manager.notify(NOTIFICATION_ID, buildNotification(statusText))
+    try {
+      val manager = getSystemService(NotificationManager::class.java) ?: return
+      manager.notify(NOTIFICATION_ID, buildNotification(statusText))
+    } catch (_: SecurityException) {
+    } catch (_: Exception) {
+    }
   }
 }

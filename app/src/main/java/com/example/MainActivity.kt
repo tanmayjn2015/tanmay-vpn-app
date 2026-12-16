@@ -2,6 +2,8 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
@@ -127,6 +129,12 @@ private val navTabs = listOf(
     Icons.Outlined.WorkspacePremium
   )
 )
+
+private tailrec fun Context?.findActivity(): Activity? = when (this) {
+  is Activity -> this
+  is ContextWrapper -> baseContext.findActivity()
+  else -> null
+}
 
 class MainActivity : ComponentActivity() {
   private var activeViewModel: VpnViewModel? = null
@@ -286,6 +294,9 @@ private fun AuthenticatedVpnWorkspace(
   val isRunningDiagnostic by viewModel.isRunningDiagnostic.collectAsStateWithLifecycle()
   val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
   val billingState by viewModel.billingState.collectAsStateWithLifecycle()
+  val isApplyingCloudState by viewModel.isApplyingCloudState.collectAsStateWithLifecycle()
+  val dnsLatencies by viewModel.dnsLatencies.collectAsStateWithLifecycle()
+  val isProbingDns by viewModel.isProbingDns.collectAsStateWithLifecycle()
 
   val profileState by cloudSyncViewModel.profileState.collectAsStateWithLifecycle()
   val configState by cloudSyncViewModel.configState.collectAsStateWithLifecycle()
@@ -311,15 +322,16 @@ private fun AuthenticatedVpnWorkspace(
   }
 
   // Push local preference mutations to Firestore
-  LaunchedEffect(settings, workspaceReady) {
-    if (!workspaceReady) return@LaunchedEffect
+  LaunchedEffect(settings, workspaceReady, isApplyingCloudState) {
+    if (!workspaceReady || isApplyingCloudState) return@LaunchedEffect
     if (settings == lastSyncedSettings) return@LaunchedEffect
     delay(350L)
+    if (isApplyingCloudState) return@LaunchedEffect
     lastSyncedSettings = settings
     cloudSyncViewModel.syncAllSettings(settings)
   }
 
-  val activity = context as? Activity
+  val activity = context.findActivity()
 
   val vpnPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.StartActivityForResult()
@@ -510,6 +522,7 @@ private fun AuthenticatedVpnWorkspace(
               ShieldDashboardScreen(
                 connectionState = connectionState,
                 selectedServer = selectedServer,
+                servers = servers,
                 settings = settings,
                 telemetry = telemetry,
                 networkAudit = networkAudit,
@@ -524,6 +537,16 @@ private fun AuthenticatedVpnWorkspace(
                   viewModel.selectQuickestServer()
                   if (connectionState == VpnConnectionState.DISCONNECTED) {
                     startVpnFlow()
+                  }
+                },
+                onSelectFavoriteServer = { node ->
+                  val allowed = viewModel.selectServer(node, autoReconnect = true)
+                  if (allowed) {
+                    if (connectionState == VpnConnectionState.DISCONNECTED) {
+                      startVpnFlow()
+                    }
+                  } else {
+                    navigateToTab(ROUTE_PLANS)
                   }
                 },
                 onApplyPreset = viewModel::applySecurityPreset,
@@ -543,7 +566,8 @@ private fun AuthenticatedVpnWorkspace(
                   viewModel.setDesignTheme(themes[nextIdx])
                 },
                 onOpenPlans = { navigateToTab(ROUTE_PLANS) },
-                onRepairWifi = viewModel::repairWifiTunnel
+                onRepairWifi = viewModel::repairWifiTunnel,
+                onOpenSystemVpnSettings = { openSystemVpnSettings() }
               )
             }
 
@@ -594,6 +618,8 @@ private fun AuthenticatedVpnWorkspace(
                 isRunningSpeedTest = isRunningSpeedTest,
                 domainCheckResult = domainCheckResult,
                 isInspectingDomain = isInspectingDomain,
+                dnsLatencies = dnsLatencies,
+                isProbingDns = isProbingDns,
                 cloudAuditsState = auditsState,
                 cloudSpeedTestsState = speedBenchmarksState,
                 onRunDiagnostic = viewModel::runSecurityDiagnostic,
@@ -608,6 +634,19 @@ private fun AuthenticatedVpnWorkspace(
                 },
                 onDeleteCloudSpeedTest = cloudSyncViewModel::deleteSpeedBenchmark,
                 onInspectDomain = viewModel::inspectDomain,
+                onProbeDnsResolvers = viewModel::probeDnsResolvers,
+                onShareDiagnosticReport = {
+                  val report = viewModel.buildShareableSecurityReport()
+                  val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "TANMAY VPN Diagnostic Report")
+                    putExtra(Intent.EXTRA_TEXT, report)
+                  }
+                  try {
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Security Report"))
+                  } catch (_: Exception) {
+                  }
+                },
                 onSaveCloudAudit = { cloudSyncViewModel.recordSecurityAudit(networkAudit) },
                 onDeleteCloudAudit = cloudSyncViewModel::deleteSecurityAudit,
                 onRepairWifi = viewModel::repairWifiTunnel,

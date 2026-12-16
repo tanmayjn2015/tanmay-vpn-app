@@ -17,22 +17,24 @@ object DnsPacketProcessor {
   )
 
   fun parseUdpDns(packet: ByteArray, length: Int): ParsedDnsPacket? {
-    if (length < 28) return null
+    val safeLen = minOf(length, packet.size)
+    if (safeLen < 28) return null
     val version = (packet[0].toInt() ushr 4) and 0x0F
     return when (version) {
-      4 -> parseIpv4UdpDns(packet, length)
-      6 -> parseIpv6UdpDns(packet, length)
+      4 -> parseIpv4UdpDns(packet, safeLen)
+      6 -> parseIpv6UdpDns(packet, safeLen)
       else -> null
     }
   }
 
   fun parseIpv4UdpDns(packet: ByteArray, length: Int): ParsedDnsPacket? {
-    if (length < 28) return null
+    val safeLen = minOf(length, packet.size)
+    if (safeLen < 28) return null
     val version = (packet[0].toInt() ushr 4) and 0x0F
     if (version != 4) return null
 
     val ihl = (packet[0].toInt() and 0x0F) * 4
-    if (ihl < 20 || length < ihl + 8) return null
+    if (ihl < 20 || safeLen < ihl + 8) return null
 
     val protocol = packet[9].toInt() and 0xFF
     if (protocol != 17) return null // UDP only
@@ -45,9 +47,10 @@ object DnsPacketProcessor {
     if (dstPort != 53) return null
 
     val udpLength = ((packet[ihl + 4].toInt() and 0xFF) shl 8) or (packet[ihl + 5].toInt() and 0xFF)
+    if (udpLength < 8) return null
     val dnsStart = ihl + 8
-    val dnsLength = minOf(udpLength - 8, length - dnsStart)
-    if (dnsLength < 12) return null
+    val dnsLength = minOf(udpLength - 8, safeLen - dnsStart)
+    if (dnsLength < 12 || dnsStart + dnsLength > safeLen) return null
 
     val dnsPayload = packet.copyOfRange(dnsStart, dnsStart + dnsLength)
     val domain = extractQueryDomain(dnsPayload) ?: return null
@@ -64,7 +67,8 @@ object DnsPacketProcessor {
   }
 
   fun parseIpv6UdpDns(packet: ByteArray, length: Int): ParsedDnsPacket? {
-    if (length < 48) return null
+    val safeLen = minOf(length, packet.size)
+    if (safeLen < 48) return null
     val version = (packet[0].toInt() ushr 4) and 0x0F
     if (version != 6) return null
 
@@ -80,9 +84,10 @@ object DnsPacketProcessor {
     if (dstPort != 53) return null
 
     val udpLength = ((packet[udpOffset + 4].toInt() and 0xFF) shl 8) or (packet[udpOffset + 5].toInt() and 0xFF)
+    if (udpLength < 8) return null
     val dnsStart = udpOffset + 8
-    val dnsLength = minOf(udpLength - 8, length - dnsStart)
-    if (dnsLength < 12) return null
+    val dnsLength = minOf(udpLength - 8, safeLen - dnsStart)
+    if (dnsLength < 12 || dnsStart + dnsLength > safeLen) return null
 
     val dnsPayload = packet.copyOfRange(dnsStart, dnsStart + dnsLength)
     val domain = extractQueryDomain(dnsPayload) ?: return null

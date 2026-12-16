@@ -95,6 +95,7 @@ import kotlinx.coroutines.delay
 fun ShieldDashboardScreen(
   connectionState: VpnConnectionState,
   selectedServer: VpnServerNode,
+  servers: List<VpnServerNode>,
   settings: VpnSettingsState,
   telemetry: VpnTelemetry,
   networkAudit: NetworkSecurityAudit,
@@ -106,6 +107,7 @@ fun ShieldDashboardScreen(
   onOpenServers: () -> Unit,
   onOpenSecurity: () -> Unit,
   onQuickestServer: () -> Unit,
+  onSelectFavoriteServer: (VpnServerNode) -> Unit,
   onApplyPreset: (SecurityPreset) -> Unit,
   onCheckPublicIp: () -> Unit,
   onToggleMalwareShield: (Boolean) -> Unit,
@@ -116,6 +118,7 @@ fun ShieldDashboardScreen(
   onCycleTheme: () -> Unit,
   onOpenPlans: () -> Unit,
   onRepairWifi: () -> Unit,
+  onOpenSystemVpnSettings: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val vpnColors = LocalVpnColors.current
@@ -149,7 +152,8 @@ fun ShieldDashboardScreen(
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 680.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .testTag("shield_dashboard_list"),
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -420,6 +424,69 @@ fun ShieldDashboardScreen(
         }
       }
 
+      // VPN Slot / Private DNS Conflict ("Clash") Notice Banner
+      item {
+        val hasClash = networkAudit.hasConflictingVpn || networkAudit.hasPrivateDnsConflict
+        AnimatedVisibility(visible = hasClash) {
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("vpn_clash_banner"),
+            shape = MaterialTheme.shapes.medium,
+            color = vpnColors.warningAmberContainer.copy(alpha = 0.85f),
+            border = BorderStroke(1.dp, vpnColors.warningAmber.copy(alpha = 0.65f))
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = "Network conflict alert",
+                tint = vpnColors.warningAmber
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = if (networkAudit.hasConflictingVpn) {
+                    "VPN Slot Conflict Detected"
+                  } else {
+                    "System Private DNS Override"
+                  },
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                  text = if (networkAudit.hasConflictingVpn) {
+                    "Another VPN holds Android's active tunnel. Open VPN Settings to switch or disconnect it."
+                  } else {
+                    "Private DNS (${networkAudit.privateDnsServer ?: "DoT"}) can bypass local port-53 filtering."
+                  },
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              NeonGradientButton(
+                onClick = onOpenSystemVpnSettings,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                gradientColors = listOf(vpnColors.warningAmber, vpnColors.accentMagenta),
+                glowColor = vpnColors.warningAmber,
+                modifier = Modifier.testTag("clash_vpn_settings_button")
+              ) {
+                Text(
+                  text = "Resolve",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onBackground
+                )
+              }
+            }
+          }
+        }
+      }
+
       // 1-Tap Tactical Security Presets
       item {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -528,6 +595,46 @@ fun ShieldDashboardScreen(
               contentDescription = "Select server",
               tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+          }
+        }
+      }
+
+      // 1-Tap Pinned Favorite Nodes Quick-Bar
+      item {
+        val favoriteNodes = remember(servers, settings.favoriteServerIds) {
+          servers.filter { settings.favoriteServerIds.contains(it.id) }
+        }
+        if (favoriteNodes.isNotEmpty()) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+              text = "Pinned Favorite Nodes",
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(bottom = 6.dp)
+            )
+            LazyRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              items(favoriteNodes, key = { it.id }) { node ->
+                val isSelected = node.id == selectedServer.id
+                val pingSuffix = node.latencyMs?.let { " • ${it}ms" } ?: ""
+                FilterChip(
+                  selected = isSelected,
+                  onClick = { onSelectFavoriteServer(node) },
+                  modifier = Modifier.testTag("favorite_quick_chip_${node.id}"),
+                  label = {
+                    Text(
+                      text = "${node.flagEmoji} ${node.city}$pingSuffix",
+                      style = MaterialTheme.typography.labelLarge
+                    )
+                  },
+                  colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = vpnColors.protectedGreenContainer,
+                    selectedLabelColor = vpnColors.protectedGreen
+                  )
+                )
+              }
+            }
           }
         }
       }

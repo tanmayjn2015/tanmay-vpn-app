@@ -1,11 +1,14 @@
 package com.example.data
 
 import com.example.model.DnsAction
+import com.example.model.DnsLogEntry
+import com.example.model.DnsResolverOption
 import com.example.model.DomainCheckResult
 import com.example.model.NetworkSecurityAudit
 import com.example.model.PublicIpReport
 import com.example.model.SpeedBenchmarkResult
 import com.example.model.VpnConnectionState
+import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
 import com.example.vpn.ThreatBlocklist
 import java.io.BufferedInputStream
@@ -14,9 +17,15 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -173,6 +182,86 @@ object CyberNetworkTools {
       lookupMs = lookupMs,
       detail = detail
     )
+  }
+
+  suspend fun probeAllDnsResolvers(): Map<DnsResolverOption, Int?> = withContext(Dispatchers.IO) {
+    coroutineScope {
+      DnsResolverOption.entries.map { option ->
+        async {
+          val latency = measureTcpPortLatency(option.primaryIp, 443)
+            ?: measureTcpPortLatency(option.primaryIp, 53)
+          option to latency
+        }
+      }.awaitAll().toMap()
+    }
+  }
+
+  fun buildDiagnosticShareReport(
+    connectionState: VpnConnectionState,
+    selectedServer: VpnServerNode,
+    settings: VpnSettingsState,
+    audit: NetworkSecurityAudit,
+    dnsLogs: List<DnsLogEntry>,
+    publicIpReport: PublicIpReport?,
+    speedBenchmark: SpeedBenchmarkResult?
+  ): String {
+    val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(Date())
+    val blockedCount = dnsLogs.count { it.action != DnsAction.ALLOWED }
+    val allowedCount = dnsLogs.size - blockedCount
+    val breakdown = DnsAction.entries
+      .filter { it != DnsAction.ALLOWED }
+      .mapNotNull { action ->
+        val count = dnsLogs.count { it.action == action }
+        if (count > 0) "${action.name.removePrefix("BLOCKED_")}: $count" else null
+      }
+      .joinToString(", ")
+      .ifEmpty { "None" }
+
+    return buildString {
+      appendLine("TANMAY VPN APP • Cybersecurity Diagnostic Report")
+      appendLine("Generated: $timestamp")
+      appendLine("Tunnel State: ${connectionState.name}")
+      appendLine("Node: ${selectedServer.fullName} (${selectedServer.hostAddress})")
+      appendLine("Protocol: ${settings.protocol.displayName} (${settings.protocol.cipherSuite})")
+      appendLine("DNS Resolver: ${settings.dnsResolver.displayName} (${settings.dnsResolver.primaryIp}) | DoH=${settings.dohEncryptedDnsEnabled}")
+      appendLine("Security Score: ${audit.securityScore}/100 (${audit.activeProtectionsCount}/${audit.totalProtectionsCount} shields active)")
+      appendLine("Network: ${audit.transportLabel} | IF=${audit.interfaceName} | MTU=${audit.mtu}")
+      appendLine("Underlying DNS: ${audit.underlyingDnsLabel}")
+      if (audit.hasConflictingVpn) {
+        appendLine("Conflict Warning: Another VPN holds Android's active VPN transport.")
+      }
+      if (audit.hasPrivateDnsConflict) {
+        appendLine("Private DNS Notice: System Private DNS (${audit.privateDnsServer}) is overriding port-53 DNS.")
+      }
+      if (publicIpReport != null) {
+        appendLine("Public IP: ${publicIpReport.publicIp} (${publicIpReport.city}, ${publicIpReport.country} • ${publicIpReport.ispOrAsn})")
+        appendLine("Leak Check: ${publicIpReport.leakSummary}")
+      }
+      if (speedBenchmark != null) {
+        appendLine(
+          String.format(
+            Locale.US,
+            "Speed Benchmark: %.1f Mbps | Ping %dms | Jitter %dms",
+            speedBenchmark.downloadMbps,
+            speedBenchmark.latencyMs,
+            speedBenchmark.jitterMs
+          )
+        )
+      }
+      appendLine("DNS Log Summary: ${dnsLogs.size} inspected | $allowedCount allowed | $blockedCount blocked ($breakdown)")
+    }.trim()
+  }
+
+  private fun measureTcpPortLatency(host: String, port: Int, timeoutMs: Int = 1500): Int? {
+    return try {
+      val startNs = System.nanoTime()
+      Socket().use { socket ->
+        socket.connect(InetSocketAddress(host, port), timeoutMs)
+      }
+      ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
+    } catch (_: Exception) {
+      null
+    }
   }
 
   private fun fetchJson(endpoint: String): JSONObject? {

@@ -20,9 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingBag
@@ -76,7 +76,8 @@ fun PlansScreen(
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 680.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .testTag("plans_list"),
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -277,7 +278,7 @@ fun PlansScreen(
                   .testTag("manage_play_subs_button")
               ) {
                 Icon(
-                  imageVector = Icons.Rounded.OpenInNew,
+                  imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                   contentDescription = null,
                   modifier = Modifier.size(16.dp)
                 )

@@ -1,0 +1,165 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.CyberNetworkTools
+import com.example.data.NetworkSecurityAuditor
+import com.example.data.VpnServerCatalog
+import com.example.model.DnsAction
+import com.example.model.DnsLogEntry
+import com.example.model.DnsResolverOption
+import com.example.model.NetworkSecurityAudit
+import com.example.model.PublicIpReport
+import com.example.model.SpeedBenchmarkResult
+import com.example.model.VpnConnectionState
+import com.example.model.VpnProtocol
+import com.example.model.VpnSettingsState
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class CyberNetworkToolsTest {
+
+  @Test
+  fun `inspectDomainThreat normalizes urls and applies allowlist and blocklist verdicts`() = runTest {
+    val settings = VpnSettingsState(
+      malwareShieldEnabled = true,
+      phishingGuardEnabled = true,
+      adTrackerBlockerEnabled = true,
+      cryptoMinerGuardEnabled = true,
+      customAllowedDomains = setOf("trusted-telemetry.local")
+    )
+
+    val minerResult = CyberNetworkTools.inspectDomainThreat(
+      rawDomain = "https://Sub.Coinhive.COM/miner.js",
+      settings = settings
+    )
+    assertEquals("sub.coinhive.com", minerResult.domain)
+    assertEquals(DnsAction.BLOCKED_CRYPTO, minerResult.action)
+    assertTrue(minerResult.detail.contains("Crypto-Miner", ignoreCase = true))
+
+    val allowedResult = CyberNetworkTools.inspectDomainThreat(
+      rawDomain = "metrics.trusted-telemetry.local",
+      settings = settings
+    )
+    assertEquals(DnsAction.ALLOWED, allowedResult.action)
+    assertTrue(allowedResult.detail.contains("Whitelisted", ignoreCase = true))
+
+    val invalidResult = CyberNetworkTools.inspectDomainThreat(
+      rawDomain = "localhost",
+      settings = settings
+    )
+    assertEquals(DnsAction.ALLOWED, invalidResult.action)
+    assertTrue(invalidResult.detail.contains("valid hostname", ignoreCase = true))
+  }
+
+  @Test
+  fun `buildDiagnosticShareReport summarizes audit conflicts benchmarks and firewall categories`() {
+    val node = VpnServerCatalog.defaultNodes.first()
+    val settings = VpnSettingsState(
+      selectedServerId = node.id,
+      protocol = VpnProtocol.WIREGUARD,
+      dnsResolver = DnsResolverOption.QUAD9,
+      dohEncryptedDnsEnabled = true
+    )
+    val audit = NetworkSecurityAudit(
+      transportLabel = "Wi-Fi + VPN Tunnel",
+      isWifiConnected = true,
+      isInternetValidated = true,
+      isVpnTransportActive = true,
+      hasCaptivePortal = false,
+      isMetered = false,
+      underlyingDnsLabel = "9.9.9.9",
+      interfaceName = "tun0",
+      securityScore = 92,
+      activeProtectionsCount = 9,
+      totalProtectionsCount = 10,
+      statusMessage = "Hardened Perimeter",
+      recommendations = listOf("All shields active"),
+      mtu = 1400,
+      isPrivateDnsActive = true,
+      privateDnsServer = "dns.google",
+      hasConflictingVpn = true,
+      hasPrivateDnsConflict = true
+    )
+    val logs = listOf(
+      DnsLogEntry(1L, 1000L, "eicar.org", DnsAction.BLOCKED_MALWARE, "Firewall"),
+      DnsLogEntry(2L, 2000L, "coinhive.com", DnsAction.BLOCKED_CRYPTO, "Firewall"),
+      DnsLogEntry(3L, 3000L, "wikipedia.org", DnsAction.ALLOWED, "9.9.9.9")
+    )
+    val ipReport = PublicIpReport(
+      publicIp = "203.0.113.42",
+      country = "Switzerland",
+      city = "Zurich",
+      ispOrAsn = "Proton Vault",
+      dnsLeakSafe = true,
+      leakSummary = "No DNS or IPv6 leaks detected",
+      checkedAtMs = 5000L
+    )
+    val speed = SpeedBenchmarkResult(
+      downloadMbps = 145.6f,
+      latencyMs = 22,
+      jitterMs = 3,
+      endpointLabel = "Cloudflare Edge (443)",
+      measuredAtMs = 6000L
+    )
+
+    val report = CyberNetworkTools.buildDiagnosticShareReport(
+      connectionState = VpnConnectionState.CONNECTED,
+      selectedServer = node,
+      settings = settings,
+      audit = audit,
+      dnsLogs = logs,
+      publicIpReport = ipReport,
+      speedBenchmark = speed
+    )
+
+    assertTrue(report.contains("TANMAY VPN APP"))
+    assertTrue(report.contains("92/100"))
+    assertTrue(report.contains("Conflict Warning"))
+    assertTrue(report.contains("dns.google"))
+    assertTrue(report.contains("203.0.113.42"))
+    assertTrue(report.contains("145.6 Mbps"))
+    assertTrue(report.contains("3 inspected | 1 allowed | 2 blocked"))
+    assertTrue(report.contains("MALWARE: 1"))
+    assertTrue(report.contains("CRYPTO: 1"))
+  }
+
+  @Test
+  fun `network security auditor reflects protection toggles accurately under robolectric`() {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val hardenedSettings = VpnSettingsState(
+      malwareShieldEnabled = true,
+      phishingGuardEnabled = true,
+      adTrackerBlockerEnabled = true,
+      cryptoMinerGuardEnabled = true,
+      dohEncryptedDnsEnabled = true,
+      killSwitchEnabled = true,
+      dnsLeakProtectionEnabled = true,
+      ipv6LeakGuardEnabled = true,
+      socialTrackerBlockerEnabled = true
+    )
+
+    val connectedAudit = NetworkSecurityAuditor.inspectCurrentNetwork(
+      context = context,
+      connectionState = VpnConnectionState.CONNECTED,
+      settings = hardenedSettings
+    )
+    val disconnectedAudit = NetworkSecurityAuditor.inspectCurrentNetwork(
+      context = context,
+      connectionState = VpnConnectionState.DISCONNECTED,
+      settings = hardenedSettings.copy(killSwitchEnabled = false)
+    )
+
+    assertTrue(connectedAudit.securityScore > disconnectedAudit.securityScore)
+    assertEquals(10, connectedAudit.activeProtectionsCount)
+    assertFalse(connectedAudit.hasConflictingVpn)
+  }
+}
