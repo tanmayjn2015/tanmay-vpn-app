@@ -23,10 +23,12 @@ object NetworkSecurityAuditor {
     connectionState: VpnConnectionState,
     settings: VpnSettingsState
   ): NetworkSecurityAudit {
-    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-    val activeNetwork = cm?.activeNetwork
-    val caps = activeNetwork?.let { cm.getNetworkCapabilities(it) }
-    val activeLp = activeNetwork?.let { cm.getLinkProperties(it) }
+    val cm = runCatching {
+      context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    }.getOrNull()
+    val activeNetwork = runCatching { cm?.activeNetwork }.getOrNull()
+    val caps = activeNetwork?.let { runCatching { cm?.getNetworkCapabilities(it) }.getOrNull() }
+    val activeLp = activeNetwork?.let { runCatching { cm?.getLinkProperties(it) }.getOrNull() }
 
     var hasWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     var hasCellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
@@ -35,7 +37,7 @@ object NetworkSecurityAuditor {
     var isValidated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     val hasCaptivePortal =
       caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
-    val isMetered = cm?.isActiveNetworkMetered == true
+    val isMetered = runCatching { cm?.isActiveNetworkMetered == true }.getOrDefault(false)
 
     var linkDownMbps = (caps?.linkDownstreamBandwidthKbps ?: 0) / 1000
     var linkUpMbps = (caps?.linkUpstreamBandwidthKbps ?: 0) / 1000
@@ -55,41 +57,43 @@ object NetworkSecurityAuditor {
     var interfaceName = activeLp?.interfaceName ?: "none"
 
     if (cm != null) {
-      @Suppress("DEPRECATION")
-      for (net in cm.allNetworks) {
-        val netCaps = cm.getNetworkCapabilities(net) ?: continue
-        if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-        if (!netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
-        if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-          hasWifi = true
-          if (netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-            isValidated = true
+      runCatching {
+        @Suppress("DEPRECATION")
+        for (net in cm.allNetworks) {
+          val netCaps = runCatching { cm.getNetworkCapabilities(net) }.getOrNull() ?: continue
+          if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+          if (!netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+          if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            hasWifi = true
+            if (netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+              isValidated = true
+            }
           }
-        }
-        if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) hasCellular = true
-        if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) hasEthernet = true
+          if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) hasCellular = true
+          if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) hasEthernet = true
 
-        val downMbps = netCaps.linkDownstreamBandwidthKbps / 1000
-        val upMbps = netCaps.linkUpstreamBandwidthKbps / 1000
-        if (downMbps > linkDownMbps) linkDownMbps = downMbps
-        if (upMbps > linkUpMbps) linkUpMbps = upMbps
+          val downMbps = netCaps.linkDownstreamBandwidthKbps / 1000
+          val upMbps = netCaps.linkUpstreamBandwidthKbps / 1000
+          if (downMbps > linkDownMbps) linkDownMbps = downMbps
+          if (upMbps > linkUpMbps) linkUpMbps = upMbps
 
-        val lp = cm.getLinkProperties(net) ?: continue
-        val lpName = lp.interfaceName?.takeIf { it.isNotBlank() }
-        if (interfaceName == "none" && lpName != null) {
-          interfaceName = lpName
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && detectedMtu == 0 && lp.mtu > 0) {
-          detectedMtu = lp.mtu
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !privateDnsActive && lp.isPrivateDnsActive) {
-          privateDnsActive = true
-          privateDnsServer = lp.privateDnsServerName
-        }
-        lp.dnsServers.forEach { addr ->
-          addr.hostAddress?.substringBefore("%")?.let { ip ->
-            if (ip != "10.8.0.1" && ip != "fd00:10:8::1" && !underlyingDnsServers.contains(ip)) {
-              underlyingDnsServers.add(ip)
+          val lp = runCatching { cm.getLinkProperties(net) }.getOrNull() ?: continue
+          val lpName = lp.interfaceName?.takeIf { it.isNotBlank() }
+          if (interfaceName == "none" && lpName != null) {
+            interfaceName = lpName
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && detectedMtu == 0 && lp.mtu > 0) {
+            detectedMtu = lp.mtu
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !privateDnsActive && lp.isPrivateDnsActive) {
+            privateDnsActive = true
+            privateDnsServer = lp.privateDnsServerName
+          }
+          lp.dnsServers.forEach { addr ->
+            addr.hostAddress?.substringBefore("%")?.let { ip ->
+              if (ip != "10.8.0.1" && ip != "fd00:10:8::1" && !underlyingDnsServers.contains(ip)) {
+                underlyingDnsServers.add(ip)
+              }
             }
           }
         }
@@ -236,29 +240,34 @@ object NetworkSecurityAuditor {
   }
 
   fun queryLaunchableApps(context: Context, bypassedPackages: Set<String>): List<InstalledAppInfo> {
-    val pm = context.packageManager
-    val intent = Intent(Intent.ACTION_MAIN).apply {
-      addCategory(Intent.CATEGORY_LAUNCHER)
-    }
-    val resolveInfos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
-    } else {
-      @Suppress("DEPRECATION")
-      pm.queryIntentActivities(intent, 0)
-    }
-
-    return resolveInfos
-      .mapNotNull { info ->
-        val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
-        if (pkg == context.packageName) return@mapNotNull null
-        val label = info.loadLabel(pm).toString().trim().ifEmpty { pkg }
-        InstalledAppInfo(
-          packageName = pkg,
-          appName = label,
-          isBypassed = bypassedPackages.contains(pkg)
-        )
+    return runCatching {
+      val pm = context.packageManager
+      val intent = Intent(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_LAUNCHER)
       }
-      .distinctBy { it.packageName }
-      .sortedWith(compareByDescending<InstalledAppInfo> { it.isBypassed }.thenBy { it.appName.lowercase() })
+      val resolveInfos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+      } else {
+        @Suppress("DEPRECATION")
+        pm.queryIntentActivities(intent, 0)
+      }
+
+      resolveInfos
+        .mapNotNull { info ->
+          val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+          if (pkg == context.packageName) return@mapNotNull null
+          val label = runCatching { info.loadLabel(pm).toString().trim() }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+            ?: pkg
+          InstalledAppInfo(
+            packageName = pkg,
+            appName = label,
+            isBypassed = bypassedPackages.contains(pkg)
+          )
+        }
+        .distinctBy { it.packageName }
+        .sortedWith(compareByDescending<InstalledAppInfo> { it.isBypassed }.thenBy { it.appName.lowercase() })
+    }.getOrDefault(emptyList())
   }
 }

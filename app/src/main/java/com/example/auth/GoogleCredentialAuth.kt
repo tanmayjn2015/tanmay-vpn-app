@@ -66,7 +66,7 @@ fun attemptAutoSignIn(
   onUnauthenticated: () -> Unit,
   scope: CoroutineScope
 ) {
-  if (Firebase.auth.currentUser != null) {
+  if (runCatching { Firebase.auth.currentUser }.getOrNull() != null) {
     onAuthSuccess()
     return
   }
@@ -102,7 +102,7 @@ fun attemptAutoSignIn(
       throw e
     } catch (_: NoCredentialException) {
       onUnauthenticated()
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
       onUnauthenticated()
     }
   }
@@ -148,7 +148,7 @@ fun onGoogleSignInClicked(
       onAuthError("No Google account found on this device. Please add a Google account in Settings and try again.")
     } catch (e: CancellationException) {
       throw e
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
       Log.e(TAG, "Google Sign-In failed", e)
       onAuthError(e.localizedMessage ?: "Google Sign-In failed. Please try again.")
     }
@@ -156,18 +156,18 @@ fun onGoogleSignInClicked(
 }
 
 fun signOutFromFirebaseAndCredentials(
-  credentialManager: CredentialManager,
+  credentialManager: CredentialManager?,
   scope: CoroutineScope,
   onSignOutComplete: () -> Unit = {}
 ) {
   scope.launch {
     withContext(NonCancellable) {
       try {
-        credentialManager.clearCredentialState(ClearCredentialStateRequest())
+        credentialManager?.clearCredentialState(ClearCredentialStateRequest())
       } catch (e: Exception) {
         Log.w(TAG, "Failed to clear credential state: ${e.message}")
       } finally {
-        Firebase.auth.signOut()
+        runCatching { Firebase.auth.signOut() }
         onSignOutComplete()
       }
     }

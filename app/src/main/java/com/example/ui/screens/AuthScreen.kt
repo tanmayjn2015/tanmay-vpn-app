@@ -67,16 +67,27 @@ fun AuthScreen(
   val context = LocalContext.current
   val vpnColors = LocalVpnColors.current
   val scope = rememberCoroutineScope()
-  val credentialManager = remember(context) { CredentialManager.create(context) }
+  val credentialManager = remember(context) {
+    runCatching { CredentialManager.create(context) }.getOrNull()
+  }
 
-  var isCheckingAutoSignIn by remember { mutableStateOf(true) }
+  var isCheckingAutoSignIn by remember { mutableStateOf(credentialManager != null) }
   var isSigningIn by remember { mutableStateOf(false) }
-  var errorMessage by remember { mutableStateOf<String?>(null) }
+  var errorMessage by remember {
+    mutableStateOf(
+      if (credentialManager == null) {
+        "Google Credential Manager is unavailable on this device. Update Google Play Services to sign in."
+      } else {
+        null
+      }
+    )
+  }
 
-  LaunchedEffect(Unit) {
+  LaunchedEffect(credentialManager) {
+    val cm = credentialManager ?: return@LaunchedEffect
     attemptAutoSignIn(
       context = context,
-      credentialManager = credentialManager,
+      credentialManager = cm,
       onAuthSuccess = {
         isCheckingAutoSignIn = false
         onAuthSuccess()
@@ -217,11 +228,16 @@ fun AuthScreen(
           val busy = isSigningIn || isCheckingAutoSignIn
           NeonGradientButton(
             onClick = {
+              val cm = credentialManager
+              if (cm == null) {
+                errorMessage = "Google Credential Manager is unavailable on this device."
+                return@NeonGradientButton
+              }
               errorMessage = null
               isSigningIn = true
               onGoogleSignInClicked(
                 context = context,
-                credentialManager = credentialManager,
+                credentialManager = cm,
                 onAuthSuccess = {
                   isSigningIn = false
                   onAuthSuccess()
@@ -236,7 +252,7 @@ fun AuthScreen(
                 }
               )
             },
-            enabled = !busy,
+            enabled = !busy && credentialManager != null,
             gradientColors = listOf(
               vpnColors.telemetryCyan,
               vpnColors.electricBlue,

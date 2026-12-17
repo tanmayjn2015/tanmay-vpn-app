@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.credentials.CredentialManager
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -98,7 +97,19 @@ import com.example.ui.screens.ShieldDashboardScreen
 import com.example.ui.screens.SplitTunnelAndSettingsScreen
 import com.example.ui.theme.LocalVpnColors
 import com.example.ui.theme.TanmayVpnTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -163,8 +174,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
-  val auth = remember { Firebase.auth }
-  val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+  val context = LocalContext.current
+  val firebaseInitialized = remember(context) {
+    runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
+  }
+  val auth: FirebaseAuth? = remember(firebaseInitialized) {
+    if (firebaseInitialized) runCatching { Firebase.auth }.getOrNull() else null
+  }
   val vpnColors = LocalVpnColors.current
   val snackbarHostState = remember { SnackbarHostState() }
   val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
@@ -213,24 +229,72 @@ fun TanmayVpnApp(viewModel: VpnViewModel = viewModel()) {
       )
     }
 
-    val user = currentUser
-    if (user == null) {
+    if (auth == null) {
       Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
       ) { innerPadding ->
-        AuthScreen(
-          onAuthSuccess = { /* Reactive authStateFlow transitions automatically */ },
-          modifier = Modifier.padding(innerPadding)
-        )
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
+            .padding(24.dp),
+          contentAlignment = Alignment.Center
+        ) {
+          Surface(
+            modifier = Modifier
+              .widthIn(max = 460.dp)
+              .fillMaxWidth()
+              .testTag("firebase_unavailable_card"),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+          ) {
+            Column(
+              modifier = Modifier.padding(24.dp),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = "Configuration required",
+                tint = vpnColors.warningAmber
+              )
+              Text(
+                text = "Firebase Configuration Required",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+              Text(
+                text = "Firebase Services (google-services.json) are not configured in this build. Add a valid Firebase Android configuration to enable Google Sign-In and Cloud Firestore sync.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
       }
     } else {
-      key(user.uid) {
-        AuthenticatedVpnWorkspace(
-          user = user,
-          viewModel = viewModel
-        )
+      val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+      val user = currentUser
+      if (user == null) {
+        Scaffold(
+          containerColor = Color.Transparent,
+          contentWindowInsets = WindowInsets.safeDrawing,
+          snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { innerPadding ->
+          AuthScreen(
+            onAuthSuccess = { /* Reactive authStateFlow transitions automatically */ },
+            modifier = Modifier.padding(innerPadding)
+          )
+        }
+      } else {
+        key(user.uid) {
+          AuthenticatedVpnWorkspace(
+            user = user,
+            viewModel = viewModel
+          )
+        }
       }
     }
   }
@@ -242,25 +306,86 @@ private fun AuthenticatedVpnWorkspace(
   viewModel: VpnViewModel
 ) {
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val vpnColors = LocalVpnColors.current
   val navController = rememberNavController()
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route ?: ROUTE_SHIELD
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
-  val credentialManager = remember(context) { CredentialManager.create(context) }
+  val credentialManager = remember(context) {
+    runCatching { CredentialManager.create(context) }.getOrNull()
+  }
+
+  val firestoreDb = remember(context) {
+    runCatching {
+      val dbId = context.getString(R.string.firestore_database_id)
+      FirebaseFirestore.getInstance(dbId)
+    }.getOrNull()
+  }
+
+  if (firestoreDb == null) {
+    Scaffold(
+      containerColor = Color.Transparent,
+      contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(innerPadding)
+          .padding(24.dp),
+        contentAlignment = Alignment.Center
+      ) {
+        Surface(
+          modifier = Modifier
+            .widthIn(max = 460.dp)
+            .fillMaxWidth(),
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+        ) {
+          Column(
+            modifier = Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.WarningAmber,
+              contentDescription = "Firestore unavailable",
+              tint = vpnColors.warningAmber
+            )
+            Text(
+              text = "Cloud Sync Temporarily Unavailable",
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+              text = "Unable to connect to the configured Cloud Firestore database.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+              onClick = {
+                signOutFromFirebaseAndCredentials(
+                  credentialManager = credentialManager,
+                  scope = scope
+                )
+              }
+            ) {
+              Text("Sign Out")
+            }
+          }
+        }
+      }
+    }
+    return
+  }
 
   val cloudSyncViewModel: CloudSyncViewModel = viewModel(
     key = user.uid,
     factory = viewModelFactory {
       initializer {
-        val app = checkNotNull(this[APPLICATION_KEY]) {
-          "APPLICATION_KEY missing from CreationExtras"
-        }
-        val dbId = app.getString(R.string.firestore_database_id)
-        val db = FirebaseFirestore.getInstance(dbId)
         CloudSyncViewModel(
-          repository = FirebaseSyncRepository(db),
+          repository = FirebaseSyncRepository(firestoreDb),
           currentUserId = user.uid,
           initialDisplayName = user.displayName.orEmpty().ifBlank { "Tanmay VPN User" },
           initialEmail = user.email
@@ -432,7 +557,8 @@ private fun AuthenticatedVpnWorkspace(
   LaunchedEffect(settings.autoConnectOnLaunch, user.uid) {
     if (settings.autoConnectOnLaunch &&
       connectionState == VpnConnectionState.DISCONNECTED &&
-      viewModel.prepareVpnIntent() == null
+      viewModel.prepareVpnIntent() == null &&
+      lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     ) {
       viewModel.connectVpn()
     }

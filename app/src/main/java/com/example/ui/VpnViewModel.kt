@@ -33,6 +33,8 @@ import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
 import com.example.vpn.TanmayVpnService
 import com.example.vpn.VpnRuntimeController
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -45,6 +47,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -130,11 +133,27 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   val dnsLogs = VpnRuntimeController.dnsLogs
   val lastError = VpnRuntimeController.lastError
 
+  private val safeCoroutineHandler = CoroutineExceptionHandler { _, throwable ->
+    if (throwable !is CancellationException) {
+      _uiNotice.value = throwable.localizedMessage ?: "An unexpected operation error occurred"
+    }
+  }
+
   private val _networkAudit = MutableStateFlow(
-    NetworkSecurityAuditor.inspectCurrentNetwork(
-      appContext,
-      VpnConnectionState.DISCONNECTED,
-      VpnSettingsState()
+    NetworkSecurityAudit(
+      transportLabel = "Checking Network...",
+      isWifiConnected = false,
+      isInternetValidated = false,
+      isVpnTransportActive = false,
+      hasCaptivePortal = false,
+      isMetered = false,
+      underlyingDnsLabel = DnsResolverOption.QUAD9.primaryIp,
+      interfaceName = "checking",
+      securityScore = 50,
+      activeProtectionsCount = 5,
+      totalProtectionsCount = 10,
+      statusMessage = "Initializing network perimeter...",
+      recommendations = listOf("Analyzing Wi-Fi, DNS & VPN routes...")
     )
   )
   val networkAudit: StateFlow<NetworkSecurityAudit> = _networkAudit
@@ -144,14 +163,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }.stateIn(viewModelScope, SharingStarted.Eagerly, VpnServerCatalog.defaultNodes.first())
 
   init {
-    viewModelScope.launch {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       combine(connectionState, settings) { conn, cfg -> conn to cfg }
         .collect { (conn, cfg) ->
           _networkAudit.value = NetworkSecurityAuditor.inspectCurrentNetwork(appContext, conn, cfg)
         }
     }
 
-    viewModelScope.launch {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       while (isActive) {
         delay(4000L)
         _networkAudit.value = NetworkSecurityAuditor.inspectCurrentNetwork(
@@ -162,7 +181,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       }
     }
 
-    viewModelScope.launch(Dispatchers.IO) {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       settings.collect { cfg ->
         _installedApps.value =
           NetworkSecurityAuditor.queryLaunchableApps(appContext, cfg.bypassedPackages)
@@ -249,7 +268,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     return next
   }
 
-  fun prepareVpnIntent(): Intent? = VpnService.prepare(appContext)
+  fun prepareVpnIntent(): Intent? = runCatching { VpnService.prepare(appContext) }.getOrNull()
 
   fun connectVpn() {
     if (prepareVpnIntent() != null) {
@@ -288,25 +307,31 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun repairWifiTunnel() {
-    viewModelScope.launch {
+    viewModelScope.launch(safeCoroutineHandler) {
       _isRunningDiagnostic.value = true
-      if (connectionState.value == VpnConnectionState.CONNECTED && prepareVpnIntent() == null) {
-        val intent = Intent(appContext, TanmayVpnService::class.java).apply {
-          action = TanmayVpnService.ACTION_RELOAD
-          putExtra(TanmayVpnService.EXTRA_SERVER_NAME, selectedServer.value.fullName)
+      try {
+        if (connectionState.value == VpnConnectionState.CONNECTED && prepareVpnIntent() == null) {
+          val intent = Intent(appContext, TanmayVpnService::class.java).apply {
+            action = TanmayVpnService.ACTION_RELOAD
+            putExtra(TanmayVpnService.EXTRA_SERVER_NAME, selectedServer.value.fullName)
+          }
+          startVpnServiceSafely(intent, foreground = true)
+          delay(600L)
         }
-        startVpnServiceSafely(intent, foreground = true)
-        delay(600L)
+        val (_, message) = NetworkSecurityAuditor.runLiveSecurityDiagnostic()
+        _diagnosticResult.value = message
+        val freshAudit = withContext(Dispatchers.IO) {
+          NetworkSecurityAuditor.inspectCurrentNetwork(
+            appContext,
+            connectionState.value,
+            settings.value
+          )
+        }
+        _networkAudit.value = freshAudit
+        _uiNotice.value = "Wi-Fi DNS & tunnel routes refreshed"
+      } finally {
+        _isRunningDiagnostic.value = false
       }
-      val (_, message) = NetworkSecurityAuditor.runLiveSecurityDiagnostic()
-      _diagnosticResult.value = message
-      _networkAudit.value = NetworkSecurityAuditor.inspectCurrentNetwork(
-        appContext,
-        connectionState.value,
-        settings.value
-      )
-      _uiNotice.value = "Wi-Fi DNS & tunnel routes refreshed"
-      _isRunningDiagnostic.value = false
       pingAllServers()
       probeDnsResolvers()
     }
@@ -314,47 +339,58 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun checkPublicIpAndLeaks() {
     if (_isCheckingIp.value) return
-    viewModelScope.launch {
+    viewModelScope.launch(safeCoroutineHandler) {
       _isCheckingIp.value = true
-      val audit = NetworkSecurityAuditor.inspectCurrentNetwork(
-        appContext,
-        connectionState.value,
-        settings.value
-      )
-      _networkAudit.value = audit
-      CyberNetworkTools.fetchPublicIpReport(audit, settings.value, connectionState.value)
-        .onSuccess { report ->
-          _publicIpReport.value = report
+      try {
+        val audit = withContext(Dispatchers.IO) {
+          NetworkSecurityAuditor.inspectCurrentNetwork(
+            appContext,
+            connectionState.value,
+            settings.value
+          )
         }
-        .onFailure { err ->
-          _uiNotice.value = "IP check failed: ${err.localizedMessage ?: "Check connection"}"
-        }
-      _isCheckingIp.value = false
+        _networkAudit.value = audit
+        CyberNetworkTools.fetchPublicIpReport(audit, settings.value, connectionState.value)
+          .onSuccess { report ->
+            _publicIpReport.value = report
+          }
+          .onFailure { err ->
+            _uiNotice.value = "IP check failed: ${err.localizedMessage ?: "Check connection"}"
+          }
+      } finally {
+        _isCheckingIp.value = false
+      }
     }
   }
 
   fun runSpeedBenchmark(onCompleted: (SpeedBenchmarkResult) -> Unit = {}) {
     if (_isRunningSpeedTest.value) return
-    viewModelScope.launch {
+    viewModelScope.launch(safeCoroutineHandler) {
       _isRunningSpeedTest.value = true
-      CyberNetworkTools.runLiveSpeedBenchmark()
-        .onSuccess { result ->
-          _speedBenchmark.value = result
-          onCompleted(result)
-        }
-        .onFailure { err ->
-          _uiNotice.value = "Speed test failed: ${err.localizedMessage ?: "Network unreachable"}"
-        }
-      _isRunningSpeedTest.value = false
+      try {
+        CyberNetworkTools.runLiveSpeedBenchmark()
+          .onSuccess { result ->
+            _speedBenchmark.value = result
+            onCompleted(result)
+          }
+          .onFailure { err ->
+            _uiNotice.value = "Speed test failed: ${err.localizedMessage ?: "Network unreachable"}"
+          }
+      } finally {
+        _isRunningSpeedTest.value = false
+      }
     }
   }
 
   fun inspectDomain(domain: String) {
     if (_isInspectingDomain.value) return
-    viewModelScope.launch {
+    viewModelScope.launch(safeCoroutineHandler) {
       _isInspectingDomain.value = true
-      _domainCheckResult.value = CyberNetworkTools.inspectDomainThreat(domain, settings.value)
-      _isInspectingDomain.value = false
+      try {
+        _domainCheckResult.value = CyberNetworkTools.inspectDomainThreat(domain, settings.value)
+      } finally {
+        _isInspectingDomain.value = false
+      }
     }
   }
 
@@ -473,17 +509,20 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun pingAllServers() {
     if (_isPingingServers.value) return
-    viewModelScope.launch {
+    viewModelScope.launch(safeCoroutineHandler) {
       _isPingingServers.value = true
-      val currentList = _servers.value
-      val updated = currentList.map { node ->
-        async {
-          val latency = VpnServerCatalog.measureTcpLatencyMs(node.hostAddress, node.pingPort)
-          node.copy(latencyMs = latency)
-        }
-      }.awaitAll()
-      _servers.value = updated
-      _isPingingServers.value = false
+      try {
+        val currentList = _servers.value
+        val updated = currentList.map { node ->
+          async {
+            val latency = VpnServerCatalog.measureTcpLatencyMs(node.hostAddress, node.pingPort)
+            node.copy(latencyMs = latency)
+          }
+        }.awaitAll()
+        _servers.value = updated
+      } finally {
+        _isPingingServers.value = false
+      }
     }
   }
 
@@ -666,10 +705,13 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun probeDnsResolvers() {
     if (_isProbingDns.value) return
-    viewModelScope.launch {
+    viewModelScope.launch(safeCoroutineHandler) {
       _isProbingDns.value = true
-      _dnsLatencies.value = CyberNetworkTools.probeAllDnsResolvers()
-      _isProbingDns.value = false
+      try {
+        _dnsLatencies.value = CyberNetworkTools.probeAllDnsResolvers()
+      } finally {
+        _isProbingDns.value = false
+      }
     }
   }
 
@@ -687,16 +729,22 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun runSecurityDiagnostic() {
     if (_isRunningDiagnostic.value) return
-    viewModelScope.launch {
+    viewModelScope.launch(safeCoroutineHandler) {
       _isRunningDiagnostic.value = true
-      val (_, message) = NetworkSecurityAuditor.runLiveSecurityDiagnostic()
-      _diagnosticResult.value = message
-      _networkAudit.value = NetworkSecurityAuditor.inspectCurrentNetwork(
-        appContext,
-        connectionState.value,
-        settings.value
-      )
-      _isRunningDiagnostic.value = false
+      try {
+        val (_, message) = NetworkSecurityAuditor.runLiveSecurityDiagnostic()
+        _diagnosticResult.value = message
+        val freshAudit = withContext(Dispatchers.IO) {
+          NetworkSecurityAuditor.inspectCurrentNetwork(
+            appContext,
+            connectionState.value,
+            settings.value
+          )
+        }
+        _networkAudit.value = freshAudit
+      } finally {
+        _isRunningDiagnostic.value = false
+      }
     }
   }
 }

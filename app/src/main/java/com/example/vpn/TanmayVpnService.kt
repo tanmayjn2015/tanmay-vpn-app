@@ -73,6 +73,7 @@ class TanmayVpnService : VpnService() {
 
   @Volatile
   private var vpnInterface: ParcelFileDescriptor? = null
+  private var startTunnelJob: Job? = null
   private var packetLoopJob: Job? = null
   private var telemetryJob: Job? = null
   private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -209,21 +210,31 @@ class TanmayVpnService : VpnService() {
   }
 
   private fun startTunnel() {
+    startTunnelJob?.cancel()
     VpnRuntimeController.updateConnectionState(VpnConnectionState.CONNECTING)
-    promoteToForeground("Establishing encrypted tunnel...")
+    if (!promoteToForeground("Establishing encrypted tunnel...")) {
+      VpnRuntimeController.updateConnectionState(
+        VpnConnectionState.ERROR,
+        "Android blocked starting the VPN foreground service from the background."
+      )
+      stopSelf()
+      return
+    }
 
-    serviceScope.launch {
+    startTunnelJob = serviceScope.launch {
       try {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (cm != null) refreshUnderlyingNetworkState(cm)
         val settings = prefsRepository.settingsFlow.first()
         establishVpnInterface(settings)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
         VpnRuntimeController.updateConnectionState(
           VpnConnectionState.ERROR,
           e.localizedMessage ?: "Failed to establish VPN tunnel"
         )
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
       }
     }
@@ -357,6 +368,7 @@ class TanmayVpnService : VpnService() {
       )
     }
 
+    if (dnsResponseBytes.size < 12 || dnsResponseBytes.size > 4096) return
     val replyPacket = DnsPacketProcessor.buildUdpResponsePacket(parsed, dnsResponseBytes)
     writeMutex.withLock {
       if (vpnInterface != null) {
@@ -483,14 +495,18 @@ class TanmayVpnService : VpnService() {
   }
 
   private fun disconnectTunnel() {
+    startTunnelJob?.cancel()
+    startTunnelJob = null
     VpnRuntimeController.updateConnectionState(VpnConnectionState.DISCONNECTING)
     closeTunnelResources()
     VpnRuntimeController.updateConnectionState(VpnConnectionState.DISCONNECTED)
-    stopForeground(STOP_FOREGROUND_REMOVE)
+    runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     stopSelf()
   }
 
   private fun closeTunnelResources() {
+    startTunnelJob?.cancel()
+    startTunnelJob = null
     packetLoopJob?.cancel()
     packetLoopJob = null
     telemetryJob?.cancel()
@@ -551,8 +567,8 @@ class TanmayVpnService : VpnService() {
       .build()
   }
 
-  private fun promoteToForeground(statusText: String) {
-    try {
+  private fun promoteToForeground(statusText: String): Boolean {
+    return try {
       val notification = buildNotification(statusText)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         startForeground(
@@ -563,7 +579,9 @@ class TanmayVpnService : VpnService() {
       } else {
         startForeground(NOTIFICATION_ID, notification)
       }
+      true
     } catch (_: Exception) {
+      false
     }
   }
 
