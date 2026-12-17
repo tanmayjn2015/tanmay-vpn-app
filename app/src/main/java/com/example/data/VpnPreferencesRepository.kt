@@ -6,13 +6,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
@@ -20,17 +21,33 @@ import com.example.model.SubscriptionTier
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
 import java.io.IOException
+import java.util.WeakHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
-private val Context.vpnDataStore: DataStore<Preferences> by preferencesDataStore(
-  name = "tanmay_vpn_prefs",
-  corruptionHandler = ReplaceFileCorruptionHandler(
-    produceNewData = { emptyPreferences() }
-  )
-)
+private object VpnDataStoreHolder {
+  private val lock = Any()
+  private val stores = WeakHashMap<Context, DataStore<Preferences>>()
+
+  fun get(context: Context): DataStore<Preferences> {
+    val appContext = context.applicationContext ?: context
+    synchronized(lock) {
+      return stores.getOrPut(appContext) {
+        PreferenceDataStoreFactory.create(
+          corruptionHandler = ReplaceFileCorruptionHandler(
+            produceNewData = { emptyPreferences() }
+          ),
+          produceFile = { appContext.preferencesDataStoreFile("tanmay_vpn_prefs") }
+        )
+      }
+    }
+  }
+}
+
+private val Context.vpnDataStore: DataStore<Preferences>
+  get() = VpnDataStoreHolder.get(this)
 
 class VpnPreferencesRepository(private val context: Context) {
 

@@ -35,7 +35,9 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -71,6 +73,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.DnsAction
+import com.example.model.DnsLogEntry
 import com.example.model.NetworkSecurityAudit
 import com.example.model.PublicIpReport
 import com.example.model.SecurityPreset
@@ -78,6 +82,7 @@ import com.example.model.VpnConnectionState
 import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
 import com.example.model.VpnTelemetry
+import com.example.vpn.ThreatBlocklist
 import com.example.ui.components.BandwidthSparklineChart
 import com.example.ui.components.CyberPowerOrb
 import com.example.ui.components.CyberRouteMapCanvas
@@ -119,7 +124,11 @@ fun ShieldDashboardScreen(
   onOpenPlans: () -> Unit,
   onRepairWifi: () -> Unit,
   onOpenSystemVpnSettings: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  localModeBanner: String? = null,
+  dnsLogs: List<DnsLogEntry> = emptyList(),
+  onRandomPrivacyHop: () -> Unit = {},
+  onShareDiagnosticReport: () -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
   var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -157,6 +166,37 @@ fun ShieldDashboardScreen(
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+      if (!localModeBanner.isNullOrBlank()) {
+        item {
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("local_mode_notice_banner"),
+            shape = MaterialTheme.shapes.medium,
+            color = vpnColors.telemetryCyanContainer.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.5f))
+          ) {
+            Row(
+              modifier = Modifier.padding(12.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.VerifiedUser,
+                contentDescription = "Local mode active",
+                tint = vpnColors.telemetryCyan,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = localModeBanner,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+            }
+          }
+        }
+      }
+
       // Hero Tactical Orb & Neon Brand Card
       item {
         NeonGlassCard(
@@ -487,15 +527,26 @@ fun ShieldDashboardScreen(
         }
       }
 
-      // 1-Tap Tactical Security Presets
+      // 1-Tap Tactical Security Presets & Quick Actions
       item {
         Column(modifier = Modifier.fillMaxWidth()) {
-          Text(
-            text = "Tactical Security Presets",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(bottom = 8.dp)
-          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = "Tactical Security Presets",
+              style = MaterialTheme.typography.titleMedium,
+              color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+              text = "${ThreatBlocklist.totalBuiltInRuleCount() + settings.customBlockedDomains.size} threat rules",
+              style = MaterialTheme.typography.labelSmall,
+              color = vpnColors.protectedGreen
+            )
+          }
+          Spacer(modifier = Modifier.height(8.dp))
           LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
@@ -524,6 +575,72 @@ fun ShieldDashboardScreen(
                   selectedLeadingIconColor = vpnColors.telemetryCyan
                 )
               )
+            }
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Surface(
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onRandomPrivacyHop)
+                .testTag("privacy_hop_button"),
+              shape = RoundedCornerShape(10.dp),
+              color = vpnColors.telemetryCyanContainer.copy(alpha = 0.55f),
+              border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.45f))
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Shuffle,
+                  contentDescription = null,
+                  tint = vpnColors.telemetryCyan,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Privacy Hop",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = vpnColors.telemetryCyan
+                )
+              }
+            }
+            Surface(
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onShareDiagnosticReport)
+                .testTag("dashboard_export_report_button"),
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.surfaceContainerHigh,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Share,
+                  contentDescription = null,
+                  tint = vpnColors.protectedGreen,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Share Audit",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onBackground
+                )
+              }
             }
           }
         }
@@ -965,6 +1082,54 @@ fun ShieldDashboardScreen(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onBackground
               )
+            }
+          }
+        }
+      }
+
+      // Recent Intercepted Threats Mini-Feed
+      item {
+        val recentBlocked = remember(dnsLogs) {
+          dnsLogs.filter { it.action != DnsAction.ALLOWED }.take(3)
+        }
+        if (recentBlocked.isNotEmpty()) {
+          NeonGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            glowAccent = vpnColors.dangerCrimson,
+            secondaryAccent = vpnColors.warningAmber
+          ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = "Recent Intercepted Threats",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = vpnColors.dangerCrimson
+                )
+                Text(
+                  text = "View All",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = vpnColors.telemetryCyan,
+                  modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onOpenSecurity)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+              }
+              Spacer(modifier = Modifier.height(6.dp))
+              recentBlocked.forEach { entry ->
+                Text(
+                  text = "• ${entry.domain} (${entry.action.name.removePrefix("BLOCKED_")})",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
             }
           }
         }

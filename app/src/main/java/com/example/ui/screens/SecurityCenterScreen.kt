@@ -85,15 +85,21 @@ import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.DnsResolverOption
 import com.example.model.DomainCheckResult
+import com.example.model.HostStabilityReport
+import com.example.model.LanGatewayInfo
 import com.example.model.NetworkSecurityAudit
+import com.example.model.PortScanReport
 import com.example.model.SpeedBenchmarkResult
 import com.example.model.SubscriptionTier
+import com.example.model.TlsCertReport
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
+import com.example.ui.components.CyberToolkitSection
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGradientButton
 import com.example.ui.components.SecurityScoreGauge
 import com.example.ui.theme.LocalVpnColors
+import com.example.vpn.ThreatBlocklist
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -141,7 +147,22 @@ fun SecurityCenterScreen(
   onAddAllowedDomain: (String) -> Unit,
   onRemoveAllowedDomain: (String) -> Unit,
   onClearLogs: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  lanGatewayInfo: LanGatewayInfo = LanGatewayInfo("none", emptyList(), "Auto", emptyList(), "None"),
+  portScanReport: PortScanReport? = null,
+  isScanningPorts: Boolean = false,
+  tlsCertReport: TlsCertReport? = null,
+  isInspectingTls: Boolean = false,
+  hostStabilityReport: HostStabilityReport? = null,
+  isProbingStability: Boolean = false,
+  generatedPassphrase: String = "",
+  onRefreshLanGateway: () -> Unit = {},
+  onScanHostPorts: (String) -> Unit = {},
+  onInspectTlsCertificate: (String) -> Unit = {},
+  onRunHostStabilityProbe: (String) -> Unit = {},
+  onGeneratePassphrase: (Int, Boolean) -> Unit = { _, _ -> },
+  onAddStarterBlocklistPack: (List<String>, String) -> Unit = { _, _ -> },
+  isCloudEnabled: Boolean = true
 ) {
   val vpnColors = LocalVpnColors.current
   var customDomainInput by remember { mutableStateOf("") }
@@ -1029,6 +1050,35 @@ fun SecurityCenterScreen(
               }
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              OutlinedButton(
+                onClick = {
+                  onAddStarterBlocklistPack(
+                    ThreatBlocklist.telemetryStarterPack,
+                    "Telemetry Starter Pack"
+                  )
+                },
+                modifier = Modifier.testTag("add_telemetry_pack_btn")
+              ) {
+                Text("+ Telemetry Pack")
+              }
+              OutlinedButton(
+                onClick = {
+                  onAddStarterBlocklistPack(
+                    ThreatBlocklist.webminerStarterPack,
+                    "Webminer Starter Pack"
+                  )
+                },
+                modifier = Modifier.testTag("add_webminer_pack_btn")
+              ) {
+                Text("+ Webminer Pack")
+              }
+            }
+
             if (settings.customBlockedDomains.isNotEmpty()) {
               Spacer(modifier = Modifier.height(10.dp))
               Text("Blocked Hosts", style = MaterialTheme.typography.labelMedium, color = vpnColors.dangerCrimson)
@@ -1082,40 +1132,60 @@ fun SecurityCenterScreen(
         }
       }
 
-      // Cloud Security Audit History (Firestore)
+      // Cyber Security Toolkit (LAN Route, TLS Cert, Port Scanner, Ping Jitter, Crypto Keys)
       item {
-        Card(
-          modifier = Modifier.fillMaxWidth(),
-          shape = MaterialTheme.shapes.medium,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-          Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = "Cloud Security Audit Log",
-                  style = MaterialTheme.typography.titleLarge,
-                  color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                  text = "Synced per-device Wi-Fi & tunnel checks in Firestore",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-              }
-              OutlinedButton(
-                onClick = onSaveCloudAudit,
-                modifier = Modifier.testTag("save_cloud_audit_button")
+        CyberToolkitSection(
+          lanGatewayInfo = lanGatewayInfo,
+          portScanReport = portScanReport,
+          isScanningPorts = isScanningPorts,
+          tlsCertReport = tlsCertReport,
+          isInspectingTls = isInspectingTls,
+          hostStabilityReport = hostStabilityReport,
+          isProbingStability = isProbingStability,
+          generatedPassphrase = generatedPassphrase,
+          onRefreshLanGateway = onRefreshLanGateway,
+          onScanHostPorts = onScanHostPorts,
+          onInspectTlsCertificate = onInspectTlsCertificate,
+          onRunHostStabilityProbe = onRunHostStabilityProbe,
+          onGeneratePassphrase = onGeneratePassphrase
+        )
+      }
+
+      if (isCloudEnabled) {
+        // Cloud Security Audit History (Firestore)
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
               ) {
-                Text("Save Snapshot")
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Cloud Security Audit Log",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                  )
+                  Text(
+                    text = "Synced per-device Wi-Fi & tunnel checks in Firestore",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+                OutlinedButton(
+                  onClick = onSaveCloudAudit,
+                  modifier = Modifier.testTag("save_cloud_audit_button")
+                ) {
+                  Text("Save Snapshot")
+                }
               }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
+              Spacer(modifier = Modifier.height(10.dp))
 
             when (cloudAuditsState) {
               is UiState.Loading -> {
@@ -1203,6 +1273,7 @@ fun SecurityCenterScreen(
               }
             }
           }
+        }
         }
       }
 

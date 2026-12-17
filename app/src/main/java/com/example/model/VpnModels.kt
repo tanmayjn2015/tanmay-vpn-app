@@ -338,3 +338,58 @@ data class AuthSessionState(
   val errorMessage: String? = null,
   val infoMessage: String? = null
 )
+
+enum class ServerFeatureFilter(val label: String) {
+  ALL("All Features"),
+  DOUBLE_HOP("Double-Hop"),
+  ANTI_MALWARE("Malware Block"),
+  LOW_PING("Low-Ping Gaming"),
+  STREAMING("Streaming")
+}
+
+data class PortScanEntry(
+  val port: Int,
+  val serviceName: String,
+  val isOpen: Boolean,
+  val latencyMs: Int?,
+  val securityNote: String
+)
+
+data class PortScanReport(
+  val targetHost: String,
+  val entries: List<PortScanEntry>,
+  val scannedAtMs: Long
+) {
+  val openCount: Int get() = entries.count { it.isOpen }
+}
+
+data class TlsCertReport(
+  val host: String,
+  val protocolVersion: String,
+  val cipherSuite: String,
+  val issuer: String,
+  val subject: String,
+  val daysUntilExpiry: Long,
+  val isValidNow: Boolean,
+  val checkedAtMs: Long
+)
+
+data class HostStabilityReport(
+  val host: String,
+  val sentCount: Int,
+  val receivedCount: Int,
+  val minMs: Int,
+  val avgMs: Int,
+  val maxMs: Int,
+  val jitterMs: Int,
+  val packetLossPercent: Int
+)
+
+data class LanGatewayInfo(
+  val interfaceName: String,
+  val localAddresses: List<String>,
+  val gatewayAddress: String,
+  val dnsServers: List<String>,
+  val domains: String
+)
+

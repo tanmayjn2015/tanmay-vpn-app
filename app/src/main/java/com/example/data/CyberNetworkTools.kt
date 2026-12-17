@@ -4,9 +4,13 @@ import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.DnsResolverOption
 import com.example.model.DomainCheckResult
+import com.example.model.HostStabilityReport
 import com.example.model.NetworkSecurityAudit
+import com.example.model.PortScanEntry
+import com.example.model.PortScanReport
 import com.example.model.PublicIpReport
 import com.example.model.SpeedBenchmarkResult
+import com.example.model.TlsCertReport
 import com.example.model.VpnConnectionState
 import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
@@ -17,15 +21,19 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import javax.net.ssl.HttpsURLConnection
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -315,5 +323,171 @@ object CyberNetworkTools {
     } finally {
       conn?.disconnect()
     }
+  }
+
+  suspend fun scanHostPorts(rawHost: String): Result<PortScanReport> = withContext(Dispatchers.IO) {
+    val cleanHost = sanitizeHostInput(rawHost)
+      ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid hostname or IP address."))
+    val targets = listOf(
+      Triple(21, "FTP", "Plaintext file transfer — keep closed externally"),
+      Triple(22, "SSH", "Secure shell remote access"),
+      Triple(23, "Telnet", "Unencrypted legacy shell — high risk if open"),
+      Triple(53, "DNS", "Domain name resolver port"),
+      Triple(80, "HTTP", "Unencrypted web traffic"),
+      Triple(443, "HTTPS", "TLS encrypted web service"),
+      Triple(445, "SMB", "File sharing — must not be exposed on WAN"),
+      Triple(3389, "RDP", "Remote Desktop — restrict behind VPN"),
+      Triple(8080, "HTTP-Alt", "Alternate web / router admin interface")
+    )
+    return@withContext try {
+      val entries = coroutineScope {
+        targets.map { (port, name, note) ->
+          async {
+            val latency = measureTcpPortLatency(cleanHost, port, timeoutMs = 850)
+            PortScanEntry(
+              port = port,
+              serviceName = name,
+              isOpen = latency != null,
+              latencyMs = latency,
+              securityNote = note
+            )
+          }
+        }.awaitAll()
+      }
+      Result.success(
+        PortScanReport(
+          targetHost = cleanHost,
+          entries = entries,
+          scannedAtMs = System.currentTimeMillis()
+        )
+      )
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  suspend fun inspectTlsCertificate(rawHost: String): Result<TlsCertReport> = withContext(Dispatchers.IO) {
+    val cleanHost = sanitizeHostInput(rawHost)
+      ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid HTTPS domain."))
+    var conn: HttpsURLConnection? = null
+    return@withContext try {
+      conn = (URL("https://$cleanHost").openConnection() as? HttpsURLConnection)
+        ?: return@withContext Result.failure(IllegalStateException("HTTPS client unavailable"))
+      conn.requestMethod = "HEAD"
+      conn.connectTimeout = 3500
+      conn.readTimeout = 3500
+      conn.connect()
+      val cipher = conn.cipherSuite ?: "TLS"
+      val certs = conn.serverCertificates
+      val leaf = certs.firstOrNull() as? X509Certificate
+        ?: return@withContext Result.failure(IllegalStateException("No X.509 certificate presented"))
+      val nowMs = System.currentTimeMillis()
+      val daysRemaining = ((leaf.notAfter.time - nowMs) / 86_400_000L)
+      val validNow = nowMs in leaf.notBefore.time..leaf.notAfter.time
+      val protocol = when {
+        cipher.startsWith("TLS_AES_") || cipher.startsWith("TLS_CHACHA20_") -> "TLS 1.3"
+        else -> "TLS 1.2+"
+      }
+      Result.success(
+        TlsCertReport(
+          host = cleanHost,
+          protocolVersion = protocol,
+          cipherSuite = cipher,
+          issuer = extractCommonName(leaf.issuerX500Principal.name),
+          subject = extractCommonName(leaf.subjectX500Principal.name),
+          daysUntilExpiry = daysRemaining,
+          isValidNow = validNow,
+          checkedAtMs = nowMs
+        )
+      )
+    } catch (e: Exception) {
+      Result.failure(e)
+    } finally {
+      conn?.disconnect()
+    }
+  }
+
+  suspend fun runHostStabilityProbe(rawHost: String): Result<HostStabilityReport> =
+    withContext(Dispatchers.IO) {
+      val cleanHost = sanitizeHostInput(rawHost)
+        ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid host or IP."))
+      val samples = mutableListOf<Int>()
+      val totalProbes = 5
+      repeat(totalProbes) { idx ->
+        val rtt = measureTcpPortLatency(cleanHost, 443, timeoutMs = 1500)
+          ?: measureTcpPortLatency(cleanHost, 80, timeoutMs = 1200)
+          ?: measureTcpPortLatency(cleanHost, 53, timeoutMs = 1200)
+        if (rtt != null) {
+          samples.add(rtt)
+        }
+        if (idx < totalProbes - 1) {
+          delay(120L)
+        }
+      }
+      if (samples.isEmpty()) {
+        return@withContext Result.success(
+          HostStabilityReport(
+            host = cleanHost,
+            sentCount = totalProbes,
+            receivedCount = 0,
+            minMs = 0,
+            avgMs = 0,
+            maxMs = 0,
+            jitterMs = 0,
+            packetLossPercent = 100
+          )
+        )
+      }
+      val minMs = samples.min()
+      val maxMs = samples.max()
+      val avgMs = samples.average().roundToInt()
+      val jitterMs = samples.map { abs(it - avgMs) }.average().roundToInt()
+      val lossPct = (((totalProbes - samples.size) * 100f) / totalProbes).roundToInt()
+      Result.success(
+        HostStabilityReport(
+          host = cleanHost,
+          sentCount = totalProbes,
+          receivedCount = samples.size,
+          minMs = minMs,
+          avgMs = avgMs,
+          maxMs = maxMs,
+          jitterMs = jitterMs,
+          packetLossPercent = lossPct
+        )
+      )
+    }
+
+  fun generateSecurePassphrase(length: Int = 24, includeSymbols: Boolean = true): String {
+    val safeLen = length.coerceIn(12, 48)
+    val upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    val lower = "abcdefghijkmnopqrstuvwxyz"
+    val digits = "23456789"
+    val symbols = if (includeSymbols) "!@#$%^&*-_=+" else ""
+    val pool = upper + lower + digits + symbols
+    val random = SecureRandom()
+    val chars = CharArray(safeLen)
+    for (i in 0 until safeLen) {
+      chars[i] = pool[random.nextInt(pool.length)]
+    }
+    return String(chars)
+  }
+
+  private fun sanitizeHostInput(raw: String): String? {
+    val clean = raw.trim()
+      .lowercase()
+      .removePrefix("https://")
+      .removePrefix("http://")
+      .substringBefore("/")
+      .substringBefore(":")
+      .trimEnd('.')
+    return if (clean.isBlank() || clean.contains(" ")) null else clean
+  }
+
+  private fun extractCommonName(dn: String): String {
+    val cn = dn.split(",")
+      .map { it.trim() }
+      .firstOrNull { it.startsWith("CN=", ignoreCase = true) }
+      ?.substringAfter("=")
+    return cn?.takeIf { it.isNotBlank() } ?: dn.take(64)
   }
 }

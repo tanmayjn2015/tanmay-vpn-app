@@ -111,15 +111,43 @@ object ThreatBlocklist {
     "keylogger",
     "trojan",
     "spyware",
-    "ransomware"
+    "ransomware",
+    "stealer",
+    "botnet"
   )
 
   private val cryptoKeywords = listOf(
     "cryptojack",
     "coinhive",
     "webminer",
-    "xmrig"
+    "xmrig",
+    "stratum"
   )
+
+  val telemetryStarterPack: List<String> = listOf(
+    "doubleclick.net",
+    "app-measurement.com",
+    "scorecardresearch.com",
+    "appsflyer.com",
+    "adjust.com"
+  )
+
+  val webminerStarterPack: List<String> = listOf(
+    "coinhive.com",
+    "cryptoloot.pro",
+    "webminepool.com",
+    "moneroocean.stream"
+  )
+
+  fun totalBuiltInRuleCount(): Int =
+    cryptoMinerDomains.size +
+      malwareDomains.size +
+      phishingDomains.size +
+      socialTrackerDomains.size +
+      familyRestrictedDomains.size +
+      trackerAndAdDomains.size +
+      suspiciousKeywords.size +
+      cryptoKeywords.size
 
   fun evaluateDomain(
     rawDomain: String,
@@ -182,7 +210,9 @@ object ThreatBlocklist {
         domain.startsWith("adservice.") ||
         domain.startsWith("adserver.") ||
         domain.startsWith("telemetry.") ||
-        domain.startsWith("metrics.")
+        domain.startsWith("metrics.") ||
+        domain.startsWith("pixel.") ||
+        domain.startsWith("analytics.")
       ) {
         return DnsAction.BLOCKED_TRACKER
       }

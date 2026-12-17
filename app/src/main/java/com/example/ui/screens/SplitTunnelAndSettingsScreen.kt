@@ -45,7 +45,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,14 +79,19 @@ fun SplitTunnelAndSettingsScreen(
   onSetDesignTheme: (AppDesignTheme) -> Unit,
   onOpenSystemVpnSettings: () -> Unit,
   onSignOut: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  isLocalOnlyMode: Boolean = false,
+  onClearAllBypasses: () -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
-  val filteredApps = remember(installedApps, appSearchQuery) {
-    if (appSearchQuery.isBlank()) installedApps
-    else installedApps.filter {
-      it.appName.contains(appSearchQuery, ignoreCase = true) ||
-        it.packageName.contains(appSearchQuery, ignoreCase = true)
+  var showBypassedOnly by remember { mutableStateOf(false) }
+  val filteredApps = remember(installedApps, appSearchQuery, showBypassedOnly) {
+    installedApps.filter { app ->
+      val matchesSearch = appSearchQuery.isBlank() ||
+        app.appName.contains(appSearchQuery, ignoreCase = true) ||
+        app.packageName.contains(appSearchQuery, ignoreCase = true)
+      val matchesBypass = !showBypassedOnly || app.isBypassed
+      matchesSearch && matchesBypass
     }
   }
 
@@ -188,7 +196,11 @@ fun SplitTunnelAndSettingsScreen(
                   )
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    text = if (isCloudSynced) "Firestore Cloud Synced" else "Connecting Cloud...",
+                    text = when {
+                      isLocalOnlyMode -> "Local Device Storage Mode"
+                      isCloudSynced -> "Firestore Cloud Synced"
+                      else -> "Connecting Cloud..."
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
@@ -197,25 +209,27 @@ fun SplitTunnelAndSettingsScreen(
                 }
               }
 
-              NeonGradientButton(
-                onClick = onSignOut,
-                gradientColors = listOf(vpnColors.electricBlue, vpnColors.accentMagenta),
-                glowColor = vpnColors.accentMagenta,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier = Modifier.testTag("sign_out_button")
-              ) {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Rounded.Logout,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.onBackground,
-                  modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = "Sign Out",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = MaterialTheme.colorScheme.onBackground
-                )
+              if (!isLocalOnlyMode) {
+                NeonGradientButton(
+                  onClick = onSignOut,
+                  gradientColors = listOf(vpnColors.electricBlue, vpnColors.accentMagenta),
+                  glowColor = vpnColors.accentMagenta,
+                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                  modifier = Modifier.testTag("sign_out_button")
+                ) {
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = "Sign Out",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                  )
+                }
               }
             }
           }
@@ -366,8 +380,11 @@ fun SplitTunnelAndSettingsScreen(
               color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              listOf(1280, 1400, 1500).forEach { mtu ->
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              listOf(1200, 1280, 1360, 1400, 1500).forEach { mtu ->
                 FilterChip(
                   selected = settings.mtuSize == mtu,
                   onClick = { onSetMtuSize(mtu) },
@@ -485,6 +502,27 @@ fun SplitTunnelAndSettingsScreen(
               .testTag("split_tunnel_search"),
             shape = MaterialTheme.shapes.medium
           )
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            FilterChip(
+              selected = showBypassedOnly,
+              onClick = { showBypassedOnly = !showBypassedOnly },
+              label = { Text("Bypassed Only (${settings.bypassedPackages.size})") },
+              modifier = Modifier.testTag("split_bypassed_filter_chip")
+            )
+            if (settings.bypassedPackages.isNotEmpty()) {
+              OutlinedButton(
+                onClick = onClearAllBypasses,
+                modifier = Modifier.testTag("clear_all_bypasses_button")
+              ) {
+                Text("Clear All")
+              }
+            }
+          }
         }
       }
 

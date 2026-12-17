@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -54,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.ServerFeatureFilter
 import com.example.model.ServerRegion
 import com.example.model.ServerSortMode
 import com.example.model.SubscriptionTier
@@ -79,7 +81,10 @@ fun ServersScreen(
   onSelectServer: (VpnServerNode) -> Unit,
   onToggleFavorite: (String) -> Unit,
   onQuickestServer: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  selectedFeatureFilter: ServerFeatureFilter = ServerFeatureFilter.ALL,
+  onFeatureFilterSelected: (ServerFeatureFilter) -> Unit = {},
+  onRandomPrivacyHop: () -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
   var showFavoritesOnly by remember { mutableStateOf(false) }
@@ -97,7 +102,8 @@ fun ServersScreen(
     selectedRegion,
     sortMode,
     showFavoritesOnly,
-    favoriteIds
+    favoriteIds,
+    selectedFeatureFilter
   ) {
     val filtered = servers.filter { node ->
       val matchesSearch = searchQuery.isBlank() ||
@@ -108,8 +114,15 @@ fun ServersScreen(
         ServerRegion.FREE -> node.requiredTier == SubscriptionTier.FREE
         else -> node.region == selectedRegion
       }
+      val matchesFeature = when (selectedFeatureFilter) {
+        ServerFeatureFilter.ALL -> true
+        ServerFeatureFilter.DOUBLE_HOP -> node.isDoubleHop
+        ServerFeatureFilter.ANTI_MALWARE -> node.isAntiMalware
+        ServerFeatureFilter.LOW_PING -> node.isGaming
+        ServerFeatureFilter.STREAMING -> node.isStreaming
+      }
       val matchesFav = !showFavoritesOnly || favoriteIds.contains(node.id)
-      matchesSearch && matchesRegion && matchesFav
+      matchesSearch && matchesRegion && matchesFeature && matchesFav
     }
 
     when (sortMode) {
@@ -256,6 +269,21 @@ fun ServersScreen(
             )
           )
         }
+        items(ServerFeatureFilter.entries.drop(1)) { feature ->
+          val active = selectedFeatureFilter == feature
+          FilterChip(
+            selected = active,
+            onClick = {
+              onFeatureFilterSelected(if (active) ServerFeatureFilter.ALL else feature)
+            },
+            modifier = Modifier.testTag("feature_filter_${feature.name}"),
+            label = { Text(feature.label, style = MaterialTheme.typography.labelMedium) },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = vpnColors.telemetryCyanContainer,
+              selectedLabelColor = vpnColors.telemetryCyan
+            )
+          )
+        }
       }
 
       LazyColumn(
@@ -293,40 +321,81 @@ fun ServersScreen(
           }
         }
 
-        // Fastest Auto-Route Card
+        // Fastest Auto-Route & Privacy Hop Action Row
         item {
-          Surface(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(MaterialTheme.shapes.medium)
-              .clickable(onClick = onQuickestServer)
-              .testTag("fastest_auto_route_card"),
-            shape = MaterialTheme.shapes.medium,
-            color = vpnColors.protectedGreenContainer.copy(alpha = 0.5f),
-            border = BorderStroke(1.dp, vpnColors.protectedGreen.copy(alpha = 0.45f))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            Row(
-              modifier = Modifier.padding(14.dp),
-              verticalAlignment = Alignment.CenterVertically
+            Surface(
+              modifier = Modifier
+                .weight(1f)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(onClick = onQuickestServer)
+                .testTag("fastest_auto_route_card"),
+              shape = MaterialTheme.shapes.medium,
+              color = vpnColors.protectedGreenContainer.copy(alpha = 0.5f),
+              border = BorderStroke(1.dp, vpnColors.protectedGreen.copy(alpha = 0.45f))
             ) {
-              Icon(
-                imageVector = Icons.Rounded.Bolt,
-                contentDescription = null,
-                tint = vpnColors.protectedGreen,
-                modifier = Modifier.size(26.dp)
-              )
-              Spacer(modifier = Modifier.width(12.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = "Quickest Security Node",
-                  style = MaterialTheme.typography.titleMedium,
-                  color = vpnColors.protectedGreen
+              Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Bolt,
+                  contentDescription = null,
+                  tint = vpnColors.protectedGreen,
+                  modifier = Modifier.size(24.dp)
                 )
-                Text(
-                  text = "Automatically picks the lowest-latency encrypted relay",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Quickest Node",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = vpnColors.protectedGreen
+                  )
+                  Text(
+                    text = "Lowest latency",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+              }
+            }
+
+            Surface(
+              modifier = Modifier
+                .weight(1f)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(onClick = onRandomPrivacyHop)
+                .testTag("servers_privacy_hop_card"),
+              shape = MaterialTheme.shapes.medium,
+              color = vpnColors.telemetryCyanContainer.copy(alpha = 0.5f),
+              border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.45f))
+            ) {
+              Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Shuffle,
+                  contentDescription = null,
+                  tint = vpnColors.telemetryCyan,
+                  modifier = Modifier.size(24.dp)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Privacy Hop",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = vpnColors.telemetryCyan
+                  )
+                  Text(
+                    text = "Rotate IP node",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
               }
             }
           }

@@ -19,14 +19,19 @@ import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
 import com.example.model.DomainCheckResult
+import com.example.model.HostStabilityReport
 import com.example.model.InstalledAppInfo
+import com.example.model.LanGatewayInfo
 import com.example.model.NetworkSecurityAudit
+import com.example.model.PortScanReport
 import com.example.model.PublicIpReport
 import com.example.model.SecurityPreset
+import com.example.model.ServerFeatureFilter
 import com.example.model.ServerRegion
 import com.example.model.ServerSortMode
 import com.example.model.SpeedBenchmarkResult
 import com.example.model.SubscriptionTier
+import com.example.model.TlsCertReport
 import com.example.model.VpnConnectionState
 import com.example.model.VpnProtocol
 import com.example.model.VpnServerNode
@@ -69,6 +74,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   private val _serverSortMode = MutableStateFlow(ServerSortMode.RECOMMENDED)
   val serverSortMode: StateFlow<ServerSortMode> = _serverSortMode
 
+  private val _selectedFeatureFilter = MutableStateFlow(ServerFeatureFilter.ALL)
+  val selectedFeatureFilter: StateFlow<ServerFeatureFilter> = _selectedFeatureFilter
+
   private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
   val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps
 
@@ -98,6 +106,32 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _isInspectingDomain = MutableStateFlow(false)
   val isInspectingDomain: StateFlow<Boolean> = _isInspectingDomain
+
+  private val _portScanReport = MutableStateFlow<PortScanReport?>(null)
+  val portScanReport: StateFlow<PortScanReport?> = _portScanReport
+
+  private val _isScanningPorts = MutableStateFlow(false)
+  val isScanningPorts: StateFlow<Boolean> = _isScanningPorts
+
+  private val _tlsCertReport = MutableStateFlow<TlsCertReport?>(null)
+  val tlsCertReport: StateFlow<TlsCertReport?> = _tlsCertReport
+
+  private val _isInspectingTls = MutableStateFlow(false)
+  val isInspectingTls: StateFlow<Boolean> = _isInspectingTls
+
+  private val _hostStabilityReport = MutableStateFlow<HostStabilityReport?>(null)
+  val hostStabilityReport: StateFlow<HostStabilityReport?> = _hostStabilityReport
+
+  private val _isProbingStability = MutableStateFlow(false)
+  val isProbingStability: StateFlow<Boolean> = _isProbingStability
+
+  private val _lanGatewayInfo = MutableStateFlow(
+    LanGatewayInfo("checking", emptyList(), "Auto", emptyList(), "None")
+  )
+  val lanGatewayInfo: StateFlow<LanGatewayInfo> = _lanGatewayInfo
+
+  private val _generatedPassphrase = MutableStateFlow(CyberNetworkTools.generateSecurePassphrase())
+  val generatedPassphrase: StateFlow<String> = _generatedPassphrase
 
   private val _activePreset = MutableStateFlow<SecurityPreset?>(SecurityPreset.BALANCED)
   val activePreset: StateFlow<SecurityPreset?> = _activePreset
@@ -167,6 +201,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       combine(connectionState, settings) { conn, cfg -> conn to cfg }
         .collect { (conn, cfg) ->
           _networkAudit.value = NetworkSecurityAuditor.inspectCurrentNetwork(appContext, conn, cfg)
+          _lanGatewayInfo.value = NetworkSecurityAuditor.inspectLanGateway(appContext)
         }
     }
 
@@ -178,6 +213,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
           connectionState.value,
           settings.value
         )
+        _lanGatewayInfo.value = NetworkSecurityAuditor.inspectLanGateway(appContext)
       }
     }
 
@@ -742,8 +778,105 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
           )
         }
         _networkAudit.value = freshAudit
+        _lanGatewayInfo.value = withContext(Dispatchers.IO) {
+          NetworkSecurityAuditor.inspectLanGateway(appContext)
+        }
       } finally {
         _isRunningDiagnostic.value = false
+      }
+    }
+  }
+
+  fun updateSelectedFeatureFilter(filter: ServerFeatureFilter) {
+    _selectedFeatureFilter.value = filter
+  }
+
+  fun selectRandomServer() {
+    val currentTier = settings.value.subscriptionTier
+    val currentId = settings.value.selectedServerId
+    val eligible = _servers.value.filter { currentTier.includes(it.requiredTier) }
+    val nextNode = eligible.filter { it.id != currentId }.randomOrNull()
+      ?: eligible.firstOrNull()
+      ?: _servers.value.first()
+    selectServer(nextNode, autoReconnect = true)
+    _uiNotice.value = "Privacy Hop switched to ${nextNode.fullName}"
+  }
+
+  fun scanHostPorts(host: String) {
+    if (_isScanningPorts.value) return
+    viewModelScope.launch(safeCoroutineHandler) {
+      _isScanningPorts.value = true
+      try {
+        CyberNetworkTools.scanHostPorts(host)
+          .onSuccess { _portScanReport.value = it }
+          .onFailure { err ->
+            _uiNotice.value = err.localizedMessage ?: "Port scan failed"
+          }
+      } finally {
+        _isScanningPorts.value = false
+      }
+    }
+  }
+
+  fun inspectTlsCertificate(host: String) {
+    if (_isInspectingTls.value) return
+    viewModelScope.launch(safeCoroutineHandler) {
+      _isInspectingTls.value = true
+      try {
+        CyberNetworkTools.inspectTlsCertificate(host)
+          .onSuccess { _tlsCertReport.value = it }
+          .onFailure { err ->
+            _uiNotice.value = "TLS inspection error: ${err.localizedMessage ?: "Handshake failed"}"
+          }
+      } finally {
+        _isInspectingTls.value = false
+      }
+    }
+  }
+
+  fun runHostStabilityProbe(host: String) {
+    if (_isProbingStability.value) return
+    viewModelScope.launch(safeCoroutineHandler) {
+      _isProbingStability.value = true
+      try {
+        CyberNetworkTools.runHostStabilityProbe(host)
+          .onSuccess { _hostStabilityReport.value = it }
+          .onFailure { err ->
+            _uiNotice.value = err.localizedMessage ?: "Host probe failed"
+          }
+      } finally {
+        _isProbingStability.value = false
+      }
+    }
+  }
+
+  fun refreshLanGatewayInfo() {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
+      _lanGatewayInfo.value = NetworkSecurityAuditor.inspectLanGateway(appContext)
+      _uiNotice.value = "LAN & gateway routing refreshed"
+    }
+  }
+
+  fun generatePassphrase(length: Int = 24, includeSymbols: Boolean = true) {
+    _generatedPassphrase.value = CyberNetworkTools.generateSecurePassphrase(length, includeSymbols)
+  }
+
+  fun addStarterBlocklistPack(domains: List<String>, packLabel: String) {
+    viewModelScope.launch(safeCoroutineHandler) {
+      domains.forEach { prefsRepo.addCustomBlockedDomain(it) }
+      _uiNotice.value = "Added $packLabel (${domains.size} rules)"
+    }
+  }
+
+  fun clearAllBypassedApps() {
+    val current = settings.value.bypassedPackages.toList()
+    if (current.isEmpty()) return
+    viewModelScope.launch(safeCoroutineHandler) {
+      current.forEach { prefsRepo.toggleBypassedPackage(it) }
+      _installedApps.update { list -> list.map { it.copy(isBypassed = false) } }
+      _uiNotice.value = "Cleared all split-tunnel app bypass rules"
+      if (connectionState.value == VpnConnectionState.CONNECTED) {
+        connectVpn()
       }
     }
   }

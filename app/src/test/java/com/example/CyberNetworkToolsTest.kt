@@ -14,9 +14,11 @@ import com.example.model.SpeedBenchmarkResult
 import com.example.model.VpnConnectionState
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
+import com.example.vpn.ThreatBlocklist
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,6 +60,60 @@ class CyberNetworkToolsTest {
     )
     assertEquals(DnsAction.ALLOWED, invalidResult.action)
     assertTrue(invalidResult.detail.contains("valid hostname", ignoreCase = true))
+
+    val pixelTracker = ThreatBlocklist.evaluateDomain(
+      rawDomain = "pixel.tracker-example.com",
+      malwareShieldEnabled = settings.malwareShieldEnabled,
+      phishingGuardEnabled = settings.phishingGuardEnabled,
+      adTrackerBlockerEnabled = settings.adTrackerBlockerEnabled,
+      customBlockedDomains = settings.customBlockedDomains
+    )
+    assertEquals(DnsAction.BLOCKED_TRACKER, pixelTracker)
+
+    val analyticsTracker = ThreatBlocklist.evaluateDomain(
+      rawDomain = "analytics.metrics-example.net",
+      malwareShieldEnabled = settings.malwareShieldEnabled,
+      phishingGuardEnabled = settings.phishingGuardEnabled,
+      adTrackerBlockerEnabled = settings.adTrackerBlockerEnabled,
+      customBlockedDomains = settings.customBlockedDomains
+    )
+    assertEquals(DnsAction.BLOCKED_TRACKER, analyticsTracker)
+  }
+
+  @Test
+  fun `expanded server fleet and blocklist starter packs meet integrity requirements`() {
+    val nodes = VpnServerCatalog.defaultNodes
+    assertTrue(nodes.size >= 24)
+    assertEquals(nodes.size, nodes.map { it.id }.toSet().size)
+    assertTrue(nodes.any { it.isDoubleHop })
+    assertTrue(nodes.any { it.isAntiMalware })
+    assertTrue(nodes.any { it.isStreaming })
+    assertTrue(nodes.any { it.isGaming })
+
+    assertTrue(ThreatBlocklist.totalBuiltInRuleCount() > 30)
+    assertTrue(ThreatBlocklist.telemetryStarterPack.isNotEmpty())
+    assertTrue(ThreatBlocklist.webminerStarterPack.isNotEmpty())
+  }
+
+  @Test
+  fun `secure passphrase generator respects length and symbol toggles`() {
+    val withSymbols = CyberNetworkTools.generateSecurePassphrase(length = 32, includeSymbols = true)
+    assertEquals(32, withSymbols.length)
+
+    val alphanumeric = CyberNetworkTools.generateSecurePassphrase(length = 16, includeSymbols = false)
+    assertEquals(16, alphanumeric.length)
+    assertTrue(alphanumeric.all { it.isLetterOrDigit() })
+
+    val minClamped = CyberNetworkTools.generateSecurePassphrase(length = 4, includeSymbols = false)
+    assertEquals(12, minClamped.length)
+
+    val maxClamped = CyberNetworkTools.generateSecurePassphrase(length = 99, includeSymbols = false)
+    assertEquals(48, maxClamped.length)
+
+    assertNotEquals(
+      CyberNetworkTools.generateSecurePassphrase(24, true),
+      CyberNetworkTools.generateSecurePassphrase(24, true)
+    )
   }
 
   @Test
@@ -133,7 +189,7 @@ class CyberNetworkToolsTest {
   }
 
   @Test
-  fun `network security auditor reflects protection toggles accurately under robolectric`() {
+  fun `network security auditor and lan gateway inspector work safely under robolectric`() {
     val context: Context = ApplicationProvider.getApplicationContext()
     val hardenedSettings = VpnSettingsState(
       malwareShieldEnabled = true,
@@ -157,9 +213,12 @@ class CyberNetworkToolsTest {
       connectionState = VpnConnectionState.DISCONNECTED,
       settings = hardenedSettings.copy(killSwitchEnabled = false)
     )
+    val lanInfo = NetworkSecurityAuditor.inspectLanGateway(context)
 
     assertTrue(connectedAudit.securityScore > disconnectedAudit.securityScore)
     assertEquals(10, connectedAudit.activeProtectionsCount)
     assertFalse(connectedAudit.hasConflictingVpn)
+    assertTrue(lanInfo.interfaceName.isNotBlank())
+    assertTrue(lanInfo.gatewayAddress.isNotBlank())
   }
 }

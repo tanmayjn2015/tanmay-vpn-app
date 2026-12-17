@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import com.example.model.InstalledAppInfo
+import com.example.model.LanGatewayInfo
 import com.example.model.NetworkSecurityAudit
 import com.example.model.VpnConnectionState
 import com.example.model.VpnSettingsState
@@ -269,5 +270,48 @@ object NetworkSecurityAuditor {
         .distinctBy { it.packageName }
         .sortedWith(compareByDescending<InstalledAppInfo> { it.isBypassed }.thenBy { it.appName.lowercase() })
     }.getOrDefault(emptyList())
+  }
+
+  fun inspectLanGateway(context: Context): LanGatewayInfo {
+    return runCatching {
+      val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return LanGatewayInfo("none", emptyList(), "Unavailable", emptyList(), "None")
+
+      @Suppress("DEPRECATION")
+      val nonVpnNet = cm.allNetworks.firstOrNull { net ->
+        val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
+        !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+          caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+      } ?: cm.activeNetwork
+
+      val lp = nonVpnNet?.let { cm.getLinkProperties(it) }
+      val iface = lp?.interfaceName ?: "none"
+      val addrs = lp?.linkAddresses
+        ?.mapNotNull { la -> la.address.hostAddress?.substringBefore("%")?.let { "$it/${la.prefixLength}" } }
+        ?.take(3)
+        ?: emptyList()
+      val gateway = lp?.routes
+        ?.firstOrNull { it.isDefaultRoute && it.gateway != null }
+        ?.gateway
+        ?.hostAddress
+        ?.substringBefore("%")
+        ?: "Auto / Cellular"
+      val dns = lp?.dnsServers
+        ?.mapNotNull { it.hostAddress?.substringBefore("%") }
+        ?.distinct()
+        ?.take(4)
+        ?: emptyList()
+      val domains = lp?.domains?.takeIf { it.isNotBlank() } ?: "None"
+
+      LanGatewayInfo(
+        interfaceName = iface,
+        localAddresses = addrs,
+        gatewayAddress = gateway,
+        dnsServers = dns,
+        domains = domains
+      )
+    }.getOrElse {
+      LanGatewayInfo("none", emptyList(), "Unavailable", emptyList(), "None")
+    }
   }
 }
