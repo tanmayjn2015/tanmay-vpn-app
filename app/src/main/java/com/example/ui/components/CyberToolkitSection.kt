@@ -18,9 +18,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.CryptoHashReport
 import com.example.model.DohLookupReport
 import com.example.model.HostStabilityReport
 import com.example.model.HttpSecurityHeaderReport
@@ -60,6 +63,7 @@ import com.example.model.PassphraseAuditReport
 import com.example.model.PortScanReport
 import com.example.model.SubnetAnalysisReport
 import com.example.model.TlsCertReport
+import com.example.model.UrlSafetyReport
 import com.example.ui.theme.LocalVpnColors
 import java.util.Locale
 
@@ -88,7 +92,11 @@ fun CyberToolkitSection(
   onRunDohLookup: (String, String) -> Unit = { _, _ -> },
   httpHeaderReport: HttpSecurityHeaderReport? = null,
   isAuditingHeaders: Boolean = false,
-  onInspectHttpHeaders: (String) -> Unit = {}
+  onInspectHttpHeaders: (String) -> Unit = {},
+  urlSafetyReport: UrlSafetyReport? = null,
+  onInspectUrlSafety: (String) -> Unit = {},
+  cryptoHashReport: CryptoHashReport? = null,
+  onComputeSecurityHashes: (String) -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
   val clipboardManager = LocalClipboardManager.current
@@ -100,6 +108,9 @@ fun CyberToolkitSection(
   var dohDomainInput by remember { mutableStateOf("cloudflare.com") }
   var dohType by remember { mutableStateOf("A") }
   var httpHeaderHostInput by remember { mutableStateOf("cloudflare.com") }
+  var urlSafetyInput by remember { mutableStateOf("https://cloudflare.com") }
+  var hashStudioInput by remember { mutableStateOf("TANMAY-VPN-SHIELD") }
+  var copiedSha256Notice by remember { mutableStateOf(false) }
   var keyLength by remember { mutableIntStateOf(24) }
   var includeSymbols by remember { mutableStateOf(true) }
   var copiedNotice by remember { mutableStateOf(false) }
@@ -608,7 +619,24 @@ fun CyberToolkitSection(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          listOf("10.8.0.0/24", "192.168.1.0/24", "172.16.0.0/16").forEach { preset ->
+            FilterChip(
+              selected = subnetInput.trim() == preset,
+              onClick = {
+                subnetInput = preset
+                onAnalyzeSubnet(preset)
+              },
+              label = { Text(preset) },
+              modifier = Modifier.testTag("subnet_preset_${preset.replace("/", "_").replace(".", "_")}")
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically
@@ -846,6 +874,230 @@ fun CyberToolkitSection(
                   text = "Missing: ${httpHeaderReport.missingHeaders.joinToString(", ")}",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 9. URL Phishing & Redirect Safety Analyzer
+    Card(
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.medium,
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+      Column(modifier = Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Rounded.Link,
+            contentDescription = null,
+            tint = vpnColors.telemetryCyan,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "URL Phishing & Redirect Analyzer",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground
+          )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = "Inspect suspicious links for punycode spoofing, open redirects, insecure HTTP, and threat feeds.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          OutlinedTextField(
+            value = urlSafetyInput,
+            onValueChange = { urlSafetyInput = it },
+            placeholder = { Text("https://example.com/login") },
+            singleLine = true,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("url_safety_input"),
+            shape = MaterialTheme.shapes.small
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Button(
+            onClick = { onInspectUrlSafety(urlSafetyInput) },
+            enabled = urlSafetyInput.isNotBlank(),
+            modifier = Modifier.testTag("inspect_url_safety_button")
+          ) {
+            Text("Scan")
+          }
+        }
+        if (urlSafetyReport != null) {
+          val verdictColor = when (urlSafetyReport.verdictLabel) {
+            "SAFE" -> vpnColors.protectedGreen
+            "CAUTION" -> vpnColors.warningAmber
+            else -> vpnColors.dangerCrimson
+          }
+          Spacer(modifier = Modifier.height(10.dp))
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("url_safety_result_card"),
+            shape = RoundedCornerShape(10.dp),
+            color = verdictColor.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, verdictColor.copy(alpha = 0.45f))
+          ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+              Text(
+                text = "${urlSafetyReport.verdictLabel} • Risk ${urlSafetyReport.riskScore}/100 (${urlSafetyReport.scheme.uppercase(Locale.US)})",
+                style = MaterialTheme.typography.titleSmall,
+                color = verdictColor
+              )
+              Text(
+                text = "Host: ${urlSafetyReport.normalizedHost}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+              Spacer(modifier = Modifier.height(4.dp))
+              urlSafetyReport.flags.forEach { flag ->
+                Text(
+                  text = "• $flag",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 10. Cryptographic Hash Studio (SHA-256 / SHA-512 / MD5)
+    NeonGlassCard(
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.medium,
+      glowAccent = vpnColors.telemetryCyan,
+      secondaryAccent = vpnColors.accentMagenta
+    ) {
+      Column(modifier = Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Rounded.Fingerprint,
+            contentDescription = null,
+            tint = vpnColors.accentMagenta,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "Cryptographic Hash Digest Studio",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground
+          )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = "Generate SHA-256, SHA-512, and MD5 integrity checksums locally without leaving device.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          OutlinedTextField(
+            value = hashStudioInput,
+            onValueChange = {
+              hashStudioInput = it
+              copiedSha256Notice = false
+            },
+            placeholder = { Text("Enter text or secret token...") },
+            singleLine = true,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("hash_studio_input"),
+            shape = MaterialTheme.shapes.small
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          OutlinedButton(
+            onClick = {
+              copiedSha256Notice = false
+              onComputeSecurityHashes(hashStudioInput)
+            },
+            modifier = Modifier.testTag("compute_hash_button")
+          ) {
+            Text("Hash")
+          }
+        }
+        if (cryptoHashReport != null) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("hash_studio_result_card"),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.4f))
+          ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = "SHA-256 (${cryptoHashReport.inputLength} chars)",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = vpnColors.telemetryCyan
+                )
+                IconButton(
+                  onClick = {
+                    clipboardManager.setText(AnnotatedString(cryptoHashReport.sha256Hex))
+                    copiedSha256Notice = true
+                  },
+                  modifier = Modifier.testTag("copy_sha256_button")
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = "Copy SHA-256 digest",
+                    tint = vpnColors.telemetryCyan,
+                    modifier = Modifier.size(18.dp)
+                  )
+                }
+              }
+              Text(
+                text = cryptoHashReport.sha256Hex,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+              )
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = "MD5: ${cryptoHashReport.md5Hex}",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Text(
+                text = "SHA-512: ${cryptoHashReport.sha512Hex.take(40)}...",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              if (copiedSha256Notice) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                  text = "SHA-256 copied to clipboard",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = vpnColors.protectedGreen
                 )
               }
             }

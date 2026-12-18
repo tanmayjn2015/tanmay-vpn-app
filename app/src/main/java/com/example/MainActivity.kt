@@ -55,8 +55,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
-  private var activeViewModel: VpnViewModel? = null
-
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge(
@@ -65,17 +63,11 @@ class MainActivity : ComponentActivity() {
     )
     setContent {
       val viewModel: VpnViewModel = viewModel()
-      activeViewModel = viewModel
       val settings by viewModel.settings.collectAsStateWithLifecycle()
       TanmayVpnTheme(designTheme = settings.designTheme) {
         TanmayVpnApp(viewModel = viewModel)
       }
     }
-  }
-
-  override fun onResume() {
-    super.onResume()
-    activeViewModel?.restorePlayPurchases()
   }
 }
 

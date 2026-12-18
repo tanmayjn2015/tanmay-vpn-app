@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.auth.DeviceHardwareInfo
+import com.example.model.CryptoHashReport
 import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.DnsResolverOption
@@ -15,6 +17,7 @@ import com.example.model.PublicIpReport
 import com.example.model.SpeedBenchmarkResult
 import com.example.model.SubnetAnalysisReport
 import com.example.model.TlsCertReport
+import com.example.model.UrlSafetyReport
 import com.example.model.VpnConnectionState
 import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
@@ -25,12 +28,13 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.net.URLEncoder
 import javax.net.ssl.HttpsURLConnection
 import kotlin.math.abs
 import kotlin.math.log2
@@ -41,6 +45,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 object CyberNetworkTools {
@@ -762,5 +767,176 @@ object CyberNetworkTools {
       .firstOrNull { it.startsWith("CN=", ignoreCase = true) }
       ?.substringAfter("=")
     return cn?.takeIf { it.isNotBlank() } ?: dn.take(64)
+  }
+
+  fun buildWireGuardConfigTemplate(
+    node: VpnServerNode,
+    settings: VpnSettingsState
+  ): String {
+    return buildString {
+      appendLine("# TANMAY VPN APP • WireGuard Tunnel Profile (100% Free)")
+      appendLine("[Interface]")
+      appendLine("PrivateKey = <GENERATED_ON_DEVICE_CURVE25519>")
+      appendLine("Address = 10.8.0.2/32")
+      appendLine("DNS = ${settings.dnsResolver.primaryIp}, ${settings.dnsResolver.secondaryIp}")
+      appendLine("MTU = ${settings.mtuSize}")
+      appendLine()
+      appendLine("[Peer]")
+      appendLine("# Node: ${node.fullName}")
+      appendLine("PublicKey = <NODE_EPHEMERAL_PUBLIC_KEY>")
+      appendLine("Endpoint = ${node.hostAddress}:51820")
+      appendLine("AllowedIPs = 0.0.0.0/0, ::/0")
+      appendLine("PersistentKeepalive = 25")
+    }.trim()
+  }
+
+  fun inspectUrlSafety(
+    rawUrl: String,
+    settings: VpnSettingsState
+  ): UrlSafetyReport {
+    val trimmed = rawUrl.trim()
+    val hasExplicitHttp = trimmed.lowercase(Locale.US).startsWith("http://")
+    val hasExplicitHttps = trimmed.lowercase(Locale.US).startsWith("https://")
+    val scheme = when {
+      hasExplicitHttp -> "http"
+      hasExplicitHttps -> "https"
+      trimmed.contains("://") -> trimmed.substringBefore("://").lowercase(Locale.US)
+      else -> "https"
+    }
+    val candidateUrl = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+    val parsed = runCatching { URL(candidateUrl) }.getOrNull()
+    val host = parsed?.host
+      ?.lowercase(Locale.US)
+      ?.trimEnd('.')
+      ?.takeIf { it.isNotBlank() }
+      ?: sanitizeHostInput(trimmed).orEmpty()
+
+    val dnsAction = if (host.isNotBlank()) {
+      ThreatBlocklist.evaluateDomain(
+        rawDomain = host,
+        malwareShieldEnabled = settings.malwareShieldEnabled,
+        phishingGuardEnabled = settings.phishingGuardEnabled,
+        adTrackerBlockerEnabled = settings.adTrackerBlockerEnabled,
+        customBlockedDomains = settings.customBlockedDomains,
+        cryptoMinerGuardEnabled = settings.cryptoMinerGuardEnabled,
+        socialTrackerBlockerEnabled = settings.socialTrackerBlockerEnabled,
+        familySafeFilterEnabled = settings.familySafeFilterEnabled,
+        customAllowedDomains = settings.customAllowedDomains
+      )
+    } else {
+      DnsAction.ALLOWED
+    }
+
+    var score = 0
+    val flags = mutableListOf<String>()
+    val lowerUrl = trimmed.lowercase(Locale.US)
+
+    if (dnsAction != DnsAction.ALLOWED) {
+      score += 70
+      flags.add("Matched TANMAY Threat Feed (${dnsAction.name.removePrefix("BLOCKED_")})")
+    }
+    if (hasExplicitHttp) {
+      score += 30
+      flags.add("Unencrypted HTTP transport (no TLS certificate protection)")
+    }
+    if (parsed?.userInfo?.isNotBlank() == true || trimmed.substringBefore("/").contains("@")) {
+      score += 35
+      flags.add("Embedded '@' userinfo credential obfuscation trick")
+    }
+    if (host.startsWith("xn--") || host.contains(".xn--")) {
+      score += 25
+      flags.add("IDN punycode domain (check for homograph spoofing)")
+    }
+    if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(host)) {
+      score += 25
+      flags.add("Direct IPv4 host URL instead of verified domain")
+    }
+    val riskyTlds = listOf(".zip", ".mov", ".tk", ".top", ".xyz", ".click", ".gq", ".cf")
+    if (riskyTlds.any { host.endsWith(it) }) {
+      score += 20
+      flags.add("High-abuse TLD suffix detected")
+    }
+    if (host.count { it == '.' } >= 4) {
+      score += 15
+      flags.add("Deep subdomain chaining (${host.count { it == '.' } + 1} labels)")
+    }
+    val redirectTokens = listOf("redirect=", "url=http", "next=http", "target=http", "dest=http")
+    if (redirectTokens.any { lowerUrl.contains(it) }) {
+      score += 20
+      flags.add("Open-redirect query parameter detected")
+    }
+    val shorteners = setOf("bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "rb.gy", "ow.ly")
+    if (shorteners.contains(host)) {
+      score += 15
+      flags.add("Link shortener masks final destination host")
+    }
+    if (flags.isEmpty()) {
+      flags.add("HTTPS transport clean against TANMAY threat feeds & phishing heuristics")
+    }
+
+    val boundedScore = score.coerceIn(0, 100)
+    val verdictLabel = when {
+      boundedScore >= 60 -> "HIGH RISK"
+      boundedScore >= 25 -> "CAUTION"
+      else -> "SAFE"
+    }
+
+    return UrlSafetyReport(
+      inputUrl = trimmed,
+      normalizedHost = host.ifBlank { trimmed },
+      scheme = scheme,
+      riskScore = boundedScore,
+      verdictLabel = verdictLabel,
+      isSafe = boundedScore < 25 && dnsAction == DnsAction.ALLOWED,
+      dnsAction = dnsAction,
+      flags = flags,
+      checkedAtMs = System.currentTimeMillis()
+    )
+  }
+
+  fun computeSecurityHashes(rawText: String): CryptoHashReport {
+    val bytes = rawText.toByteArray(Charsets.UTF_8)
+    return CryptoHashReport(
+      inputLength = rawText.length,
+      sha256Hex = digestHex("SHA-256", bytes),
+      sha512Hex = digestHex("SHA-512", bytes),
+      md5Hex = digestHex("MD5", bytes),
+      generatedAtMs = System.currentTimeMillis()
+    )
+  }
+
+  private fun digestHex(algorithm: String, bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance(algorithm).digest(bytes)
+    return digest.joinToString("") { "%02x".format(it) }
+  }
+
+  fun buildAdminPolicyJsonBackup(
+    settings: VpnSettingsState,
+    customRelays: List<VpnServerNode>,
+    adminEmail: String,
+    deviceInfo: DeviceHardwareInfo
+  ): String {
+    val root = JSONObject()
+    root.put("app", "TANMAY VPN APP")
+    root.put("tier", "100% FREE")
+    root.put("exportedAtMs", System.currentTimeMillis())
+    root.put("authorizedAdminEmail", adminEmail)
+    root.put("deviceLabel", deviceInfo.deviceLabel)
+    root.put("deviceSignature", deviceInfo.shortSignature)
+    root.put("adminOnlyThisDevice", settings.adminOnlyThisDevice)
+    root.put("maintenanceLockdown", settings.maintenanceLockdown)
+    root.put("adminNoticeBanner", settings.adminNoticeBanner)
+    root.put("selectedServerId", settings.selectedServerId)
+    root.put("protocol", settings.protocol.name)
+    root.put("dnsResolver", settings.dnsResolver.name)
+    root.put("mtuSize", settings.mtuSize)
+    root.put("dohEncryptedDns", settings.dohEncryptedDnsEnabled)
+    root.put("killSwitchEnabled", settings.killSwitchEnabled)
+    root.put("dnsLeakProtectionEnabled", settings.dnsLeakProtectionEnabled)
+    root.put("ipv6LeakGuardEnabled", settings.ipv6LeakGuardEnabled)
+    root.put("customBlockedDomains", JSONArray(settings.customBlockedDomains.sorted()))
+    root.put("customAllowedDomains", JSONArray(settings.customAllowedDomains.sorted()))
+    root.put("customRelays", JSONArray(customRelays.map { "${it.country}/${it.city}@${it.hostAddress}:${it.pingPort}" }))
+    return root.toString(2)
   }
 }

@@ -1,11 +1,10 @@
 package com.example
 
-import android.app.Activity
 import android.app.Application
 import android.content.Context
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -16,13 +15,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
-import com.example.billing.PlayBillingManager
+import com.example.auth.DeviceAdminSecurity
 import com.example.data.VpnPreferencesRepository
 import com.example.data.VpnServerCatalog
 import com.example.firebase.OperationType
 import com.example.firebase.handleFirestoreError
 import com.example.model.AppDesignTheme
-import com.example.model.BillingCycle
 import com.example.model.LanGatewayInfo
 import com.example.model.NetworkSecurityAudit
 import com.example.model.SecurityPreset
@@ -42,16 +40,20 @@ import com.example.ui.theme.TanmayVpnTheme
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -59,6 +61,18 @@ class AppResilienceTest {
 
   @get:Rule
   val composeTestRule = createComposeRule()
+
+  @Before
+  fun cleanBefore() = runBlocking {
+    ShadowBuild.reset()
+    val context: Context = ApplicationProvider.getApplicationContext()
+    VpnPreferencesRepository(context).resetAllToDefaults()
+  }
+
+  @After
+  fun cleanAfter() {
+    ShadowBuild.reset()
+  }
 
   @Test
   fun `preferences repository recovers gracefully from corrupted datastore file and clamps mtu`() =
@@ -82,28 +96,39 @@ class AppResilienceTest {
     }
 
   @Test
-  fun `play billing manager handles absent play store service without crashing`() {
+  fun `device admin security validates pins hashes with pbkdf2 and detects PD1911F hardware`() {
     val context: Context = ApplicationProvider.getApplicationContext()
-    val notices = mutableListOf<String>()
-    val manager = PlayBillingManager(
-      context = context,
-      onEntitledTierChanged = {},
-      onBillingNotice = { notices.add(it) }
-    )
+    try {
+      ShadowBuild.setManufacturer("vivo")
+      ShadowBuild.setModel("PD1911F")
+      val info = DeviceAdminSecurity.inspectCurrentDevice(context)
+      assertTrue(info.deviceLabel.contains("vivo Z1Pro (PD1911F)"))
+      assertTrue(info.fingerprintHash.length == 64)
+      assertTrue(info.shortSignature.contains("-"))
 
-    manager.startConnection()
-    manager.refreshPurchases()
+      assertNotNull(DeviceAdminSecurity.validateAdminPin("1234"))
+      assertNotNull(DeviceAdminSecurity.validateAdminPin("7777"))
+      assertNotNull(DeviceAdminSecurity.validateAdminPin("12"))
+      assertNull(DeviceAdminSecurity.validateAdminPin("8492"))
 
-    val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-    manager.launchSubscriptionPurchase(activity, SubscriptionTier.FREE, BillingCycle.MONTHLY)
-    manager.launchSubscriptionPurchase(activity, SubscriptionTier.PRO, BillingCycle.ANNUAL)
-    manager.endConnection()
+      val (salt, hash) = DeviceAdminSecurity.hashAdminPin("8492")
+      assertTrue(DeviceAdminSecurity.verifyAdminPin("8492", salt, hash))
+      assertFalse(DeviceAdminSecurity.verifyAdminPin("8493", salt, hash))
 
-    assertTrue(notices.isNotEmpty())
+      assertTrue(DeviceAdminSecurity.isDeviceAuthorized(info.fingerprintHash, info.fingerprintHash))
+      assertFalse(DeviceAdminSecurity.isDeviceAuthorized(info.fingerprintHash, "tampered_hash"))
+
+      assertTrue(DeviceAdminSecurity.isAuthorizedAdminEmail("tanmayjn2015@gmail.com", true))
+      assertTrue(DeviceAdminSecurity.isAuthorizedAdminEmail("  TanmayJN2015@GMAIL.COM ", true))
+      assertFalse(DeviceAdminSecurity.isAuthorizedAdminEmail("tanmayjn2015@gmail.com", false))
+      assertFalse(DeviceAdminSecurity.isAuthorizedAdminEmail("intruder@gmail.com", true))
+    } finally {
+      ShadowBuild.reset()
+    }
   }
 
   @Test
-  fun `vpn viewmodel initializes and executes core and toolkit actions safely under robolectric`() {
+  fun `vpn viewmodel initializes and executes core toolkit and admin guard safely under robolectric`() {
     val app: Application = ApplicationProvider.getApplicationContext()
     val viewModel = VpnViewModel(app)
 
@@ -115,12 +140,47 @@ class AppResilienceTest {
     assertEquals(32, viewModel.generatedPassphrase.value.length)
     assertNotEquals(initialKey, viewModel.generatedPassphrase.value)
 
+    viewModel.analyzeSubnet("10.8.0.0/24")
+    assertEquals(254L, viewModel.subnetReport.value?.totalUsableHosts)
+
+    viewModel.auditCustomPassphrase("T@nmayVpn#9876SuperStrong")
+    assertEquals("Fortress", viewModel.passphraseAudit.value.strengthLabel)
+
+    val wgProfile = viewModel.buildSelectedWireGuardConfig()
+    assertTrue(wgProfile.contains("[Interface]"))
+    assertTrue(wgProfile.contains("[Peer]"))
+
     viewModel.updateSelectedFeatureFilter(ServerFeatureFilter.DOUBLE_HOP)
     assertEquals(ServerFeatureFilter.DOUBLE_HOP, viewModel.selectedFeatureFilter.value)
 
     viewModel.selectRandomServer()
     viewModel.addStarterBlocklistPack(listOf("telemetry.example.com"), "Test Pack")
     viewModel.clearAllBypassedApps()
+
+    // New Cyber tools & specialty quick-hop
+    viewModel.inspectUrlSafety("https://cloudflare.com")
+    assertTrue(viewModel.urlSafetyReport.value?.isSafe == true)
+    viewModel.computeSecurityHashes("abc")
+    assertEquals(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      viewModel.cryptoHashReport.value?.sha256Hex
+    )
+    viewModel.selectBestNodeForSpecialty(ServerFeatureFilter.LOW_PING)
+
+    // Admin registration requires tanmayjn2015@gmail.com + Firebase Auth first
+    assertFalse(viewModel.registerAdminOnThisDevice("5927"))
+    viewModel.updateSignedInGoogleAccount("other@gmail.com", true)
+    assertFalse(viewModel.isAdminEmailAuthorized.value)
+    assertFalse(viewModel.registerAdminOnThisDevice("5927"))
+
+    viewModel.updateSignedInGoogleAccount(DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL, true)
+    assertTrue(viewModel.isAdminEmailAuthorized.value)
+    assertFalse(viewModel.registerAdminOnThisDevice("1234"))
+    assertTrue(viewModel.registerAdminOnThisDevice("5927"))
+    assertTrue(viewModel.isAdminSessionUnlocked.value)
+    assertTrue(viewModel.buildAdminPolicyJsonBackup().contains(DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL))
+    viewModel.lockAdminSession()
+    assertFalse(viewModel.isAdminSessionUnlocked.value)
 
     val report = viewModel.buildShareableSecurityReport()
     assertTrue(report.contains("TANMAY VPN"))
@@ -164,6 +224,9 @@ class AppResilienceTest {
     var tlsHost = ""
     var probedHost = ""
     var regenerated = false
+    var analyzedSubnet = ""
+    var scannedUrl = ""
+    var hashedInput = ""
 
     composeTestRule.setContent {
       TanmayVpnTheme(designTheme = AppDesignTheme.PREMIUM_NEON) {
@@ -187,7 +250,10 @@ class AppResilienceTest {
             onScanHostPorts = { scannedHost = it },
             onInspectTlsCertificate = { tlsHost = it },
             onRunHostStabilityProbe = { probedHost = it },
-            onGeneratePassphrase = { _, _ -> regenerated = true }
+            onGeneratePassphrase = { _, _ -> regenerated = true },
+            onAnalyzeSubnet = { analyzedSubnet = it },
+            onInspectUrlSafety = { scannedUrl = it },
+            onComputeSecurityHashes = { hashedInput = it }
           )
         }
       }
@@ -198,12 +264,18 @@ class AppResilienceTest {
     composeTestRule.onNodeWithTag("scan_ports_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("probe_stability_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("generate_key_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("subnet_preset_192_168_1_0_24").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("inspect_url_safety_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("compute_hash_button").performScrollTo().performClick()
 
     assertTrue(lanRefreshed)
     assertEquals("cloudflare.com", tlsHost)
     assertEquals("1.1.1.1", scannedHost)
     assertEquals("1.1.1.1", probedHost)
     assertTrue(regenerated)
+    assertEquals("192.168.1.0/24", analyzedSubnet)
+    assertEquals("https://cloudflare.com", scannedUrl)
+    assertEquals("TANMAY-VPN-SHIELD", hashedInput)
   }
 
   @Test
@@ -278,7 +350,7 @@ class AppResilienceTest {
         ServersScreen(
           servers = VpnServerCatalog.defaultNodes,
           selectedServerId = VpnServerCatalog.defaultNodes.first().id,
-          currentTier = SubscriptionTier.ULTRA,
+          currentTier = SubscriptionTier.FREE,
           favoriteIds = emptySet(),
           searchQuery = "",
           selectedRegion = ServerRegion.ALL,

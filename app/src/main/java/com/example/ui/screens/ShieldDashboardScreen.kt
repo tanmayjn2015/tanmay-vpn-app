@@ -33,16 +33,22 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -74,16 +80,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.auth.DeviceAdminSecurity
+import com.example.automation.AutoPilotProfile
+import com.example.automation.AutoPilotUiState
 import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.NetworkSecurityAudit
 import com.example.model.PublicIpReport
 import com.example.model.SecurityPreset
+import com.example.model.ServerFeatureFilter
 import com.example.model.VpnConnectionState
 import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
 import com.example.model.VpnTelemetry
+import com.example.music.MusicPlayerUiState
 import com.example.vpn.ThreatBlocklist
+import com.example.ui.components.AutoPilotControlCard
 import com.example.ui.components.BandwidthSparklineChart
 import com.example.ui.components.CyberPowerOrb
 import com.example.ui.components.CyberRouteMapCanvas
@@ -129,7 +141,22 @@ fun ShieldDashboardScreen(
   localModeBanner: String? = null,
   dnsLogs: List<DnsLogEntry> = emptyList(),
   onRandomPrivacyHop: () -> Unit = {},
-  onShareDiagnosticReport: () -> Unit = {}
+  onShareDiagnosticReport: () -> Unit = {},
+  userEmail: String = "",
+  isFirebaseGoogleSignedIn: Boolean = false,
+  onQuickSpecialtyMode: (ServerFeatureFilter) -> Unit = {},
+  musicState: MusicPlayerUiState = MusicPlayerUiState(),
+  onOpenMusicStudio: () -> Unit = {},
+  onToggleMusicPlayPause: () -> Unit = {},
+  onNextMusicSong: () -> Unit = {},
+  autoPilotState: AutoPilotUiState = AutoPilotUiState(),
+  onToggleAutoPilot: (Boolean) -> Unit = {},
+  onSelectAutoPilotProfile: (AutoPilotProfile) -> Unit = {},
+  onToggleAutoPilotWifiLock: (Boolean) -> Unit = {},
+  onToggleAutoPilotFastestNode: (Boolean) -> Unit = {},
+  onToggleAutoPilotDnsOpt: (Boolean) -> Unit = {},
+  onToggleAutoPilotHeal: (Boolean) -> Unit = {},
+  onRunAutoPilotSweep: () -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
   var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -371,12 +398,52 @@ fun ShieldDashboardScreen(
                       style = MaterialTheme.typography.labelSmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (userEmail.isNotBlank()) {
+                      val isOwnerAdmin = DeviceAdminSecurity.isAuthorizedAdminEmail(
+                        userEmail,
+                        isFirebaseGoogleSignedIn
+                      )
+                      Text(
+                        text = if (isOwnerAdmin) "Google: $userEmail • ADMIN" else userEmail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isOwnerAdmin) vpnColors.protectedGreen else vpnColors.telemetryCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("dashboard_google_account_label")
+                      )
+                    }
                   }
                 }
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                  Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    border = BorderStroke(
+                      1.dp,
+                      if (musicState.isPlaying) {
+                        vpnColors.protectedGreen.copy(alpha = 0.75f)
+                      } else {
+                        vpnColors.accentMagenta.copy(alpha = 0.55f)
+                      }
+                    ),
+                    modifier = Modifier
+                      .minimumInteractiveComponentSize()
+                      .clip(RoundedCornerShape(50))
+                      .clickable(onClick = onOpenMusicStudio)
+                      .testTag("open_music_button")
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.LibraryMusic,
+                      contentDescription = "Open Music and Songs Studio",
+                      tint = if (musicState.isPlaying) vpnColors.protectedGreen else vpnColors.accentMagenta,
+                      modifier = Modifier
+                        .padding(10.dp)
+                        .size(20.dp)
+                    )
+                  }
                   Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
@@ -594,6 +661,100 @@ fun ShieldDashboardScreen(
         }
       }
 
+      // Quick Music & Song Studio Card
+      item {
+        val activeSong = musicState.currentSong
+        NeonGlassCard(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onOpenMusicStudio)
+            .testTag("dashboard_music_card"),
+          shape = MaterialTheme.shapes.medium,
+          glowAccent = if (musicState.isPlaying) vpnColors.protectedGreen else vpnColors.accentMagenta,
+          secondaryAccent = vpnColors.telemetryCyan
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Box(
+              modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(vpnColors.accentMagenta.copy(alpha = 0.16f))
+                .border(1.dp, vpnColors.accentMagenta.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
+              contentAlignment = Alignment.Center
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = "Music player",
+                tint = if (musicState.isPlaying) vpnColors.protectedGreen else vpnColors.accentMagenta,
+                modifier = Modifier.size(24.dp)
+              )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = activeSong?.title ?: "TANMAY Music & Songs",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Text(
+                text = if (activeSong != null) {
+                  "${activeSong.artist} • ${musicState.songs.size} songs • Tap to add song"
+                } else {
+                  "Play focus music or add your own songs"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            IconButton(
+              onClick = onToggleMusicPlayPause,
+              modifier = Modifier.testTag("dashboard_music_play_btn")
+            ) {
+              Icon(
+                imageVector = if (musicState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (musicState.isPlaying) "Pause song" else "Play song",
+                tint = vpnColors.protectedGreen
+              )
+            }
+            IconButton(
+              onClick = onNextMusicSong,
+              modifier = Modifier.testTag("dashboard_music_next_btn")
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.SkipNext,
+                contentDescription = "Next song",
+                tint = vpnColors.telemetryCyan
+              )
+            }
+          }
+        }
+      }
+
+      // Autonomous Automatic System (Auto-Pilot) Card
+      item {
+        AutoPilotControlCard(
+          state = autoPilotState,
+          onToggleEnabled = onToggleAutoPilot,
+          onSelectProfile = onSelectAutoPilotProfile,
+          onToggleWifiLock = onToggleAutoPilotWifiLock,
+          onToggleFastestNode = onToggleAutoPilotFastestNode,
+          onToggleDnsOptimize = onToggleAutoPilotDnsOpt,
+          onToggleAutoHeal = onToggleAutoPilotHeal,
+          onRunAutoSweepNow = onRunAutoPilotSweep
+        )
+      }
+
       // 1-Tap Tactical Security Presets & Quick Actions
       item {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -708,6 +869,45 @@ fun ShieldDashboardScreen(
                   color = MaterialTheme.colorScheme.onBackground
                 )
               }
+            }
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(
+            text = "1-Tap Specialty Quick-Hop",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            items(
+              listOf(
+                ServerFeatureFilter.LOW_PING,
+                ServerFeatureFilter.STREAMING,
+                ServerFeatureFilter.DOUBLE_HOP,
+                ServerFeatureFilter.ANTI_MALWARE
+              )
+            ) { mode ->
+              FilterChip(
+                selected = false,
+                onClick = { onQuickSpecialtyMode(mode) },
+                modifier = Modifier.testTag("quick_mode_${mode.name}"),
+                label = {
+                  Text(
+                    text = mode.label,
+                    style = MaterialTheme.typography.labelMedium
+                  )
+                },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Rounded.Bolt,
+                    contentDescription = null,
+                    tint = vpnColors.telemetryCyan,
+                    modifier = Modifier.size(16.dp)
+                  )
+                }
+              )
             }
           }
         }

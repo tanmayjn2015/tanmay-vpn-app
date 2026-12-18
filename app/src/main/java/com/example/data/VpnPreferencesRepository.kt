@@ -14,6 +14,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.example.automation.AutoPilotProfile
+import com.example.automation.AutoPilotSettings
 import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
@@ -80,10 +82,41 @@ class VpnPreferencesRepository(private val context: Context) {
     val BILLING_CYCLE = stringPreferencesKey("billing_cycle")
     val ADMIN_NOTICE_BANNER = stringPreferencesKey("admin_notice_banner")
     val ADMIN_PIN_ENABLED = booleanPreferencesKey("admin_pin_enabled")
-    val ADMIN_PIN_CODE = stringPreferencesKey("admin_pin_code")
+    val ADMIN_REGISTERED = booleanPreferencesKey("admin_registered")
+    val ADMIN_PIN_HASH = stringPreferencesKey("admin_pin_hash")
+    val ADMIN_PIN_SALT = stringPreferencesKey("admin_pin_salt")
+    val BOUND_ADMIN_DEVICE_HASH = stringPreferencesKey("bound_admin_device_hash")
+    val BOUND_ADMIN_DEVICE_LABEL = stringPreferencesKey("bound_admin_device_label")
+    val BOUND_ADMIN_SHORT_SIG = stringPreferencesKey("bound_admin_short_sig")
+    val ADMIN_ONLY_THIS_DEVICE = booleanPreferencesKey("admin_only_this_device")
     val MAINTENANCE_LOCKDOWN = booleanPreferencesKey("maintenance_lockdown")
     val CUSTOM_RELAYS_JSON = stringPreferencesKey("custom_relays_json")
+    val AUTOPILOT_ENABLED = booleanPreferencesKey("autopilot_enabled")
+    val AUTOPILOT_WIFI_LOCK = booleanPreferencesKey("autopilot_wifi_lock")
+    val AUTOPILOT_FASTEST_NODE = booleanPreferencesKey("autopilot_fastest_node")
+    val AUTOPILOT_DNS_OPT = booleanPreferencesKey("autopilot_dns_opt")
+    val AUTOPILOT_HEAL_TUNNEL = booleanPreferencesKey("autopilot_heal_tunnel")
+    val AUTOPILOT_LATENCY_THRESHOLD = intPreferencesKey("autopilot_latency_threshold")
+    val AUTOPILOT_PROFILE = stringPreferencesKey("autopilot_profile")
   }
+
+  val autoPilotFlow: Flow<AutoPilotSettings> = context.vpnDataStore.data
+    .catch { exception ->
+      if (exception is IOException) emit(emptyPreferences()) else throw exception
+    }
+    .map { prefs ->
+      AutoPilotSettings(
+        enabled = prefs[Keys.AUTOPILOT_ENABLED] ?: true,
+        autoProtectUntrustedWifi = prefs[Keys.AUTOPILOT_WIFI_LOCK] ?: true,
+        autoSwitchFastestNode = prefs[Keys.AUTOPILOT_FASTEST_NODE] ?: true,
+        autoOptimizeDns = prefs[Keys.AUTOPILOT_DNS_OPT] ?: true,
+        autoHealOnNetworkDrop = prefs[Keys.AUTOPILOT_HEAL_TUNNEL] ?: true,
+        latencyThresholdMs = (prefs[Keys.AUTOPILOT_LATENCY_THRESHOLD] ?: 180).coerceIn(60, 400),
+        profile = prefs[Keys.AUTOPILOT_PROFILE]?.let { id ->
+          AutoPilotProfile.entries.firstOrNull { it.id == id }
+        } ?: AutoPilotProfile.SMART_SHIELD
+      )
+    }
 
   val customRelaysFlow: Flow<List<VpnServerNode>> = context.vpnDataStore.data
     .catch { exception ->
@@ -138,8 +171,14 @@ class VpnPreferencesRepository(private val context: Context) {
           BillingCycle.entries.firstOrNull { it.id == id }
         } ?: BillingCycle.MONTHLY,
         adminNoticeBanner = prefs[Keys.ADMIN_NOTICE_BANNER] ?: "",
-        adminPinEnabled = prefs[Keys.ADMIN_PIN_ENABLED] ?: false,
-        adminPinCode = prefs[Keys.ADMIN_PIN_CODE]?.ifBlank { "0000" } ?: "0000",
+        adminPinEnabled = prefs[Keys.ADMIN_PIN_ENABLED] ?: true,
+        adminRegistered = prefs[Keys.ADMIN_REGISTERED] ?: false,
+        adminPinHash = prefs[Keys.ADMIN_PIN_HASH] ?: "",
+        adminPinSalt = prefs[Keys.ADMIN_PIN_SALT] ?: "",
+        boundAdminDeviceHash = prefs[Keys.BOUND_ADMIN_DEVICE_HASH] ?: "",
+        boundAdminDeviceLabel = prefs[Keys.BOUND_ADMIN_DEVICE_LABEL] ?: "",
+        boundAdminShortSig = prefs[Keys.BOUND_ADMIN_SHORT_SIG] ?: "",
+        adminOnlyThisDevice = prefs[Keys.ADMIN_ONLY_THIS_DEVICE] ?: true,
         maintenanceLockdown = prefs[Keys.MAINTENANCE_LOCKDOWN] ?: false
       )
     }
@@ -288,12 +327,55 @@ class VpnPreferencesRepository(private val context: Context) {
     safeEdit { it[Keys.ADMIN_NOTICE_BANNER] = banner.trim() }
   }
 
-  suspend fun setAdminPinLock(enabled: Boolean, pinCode: String) {
-    val cleanPin = pinCode.filter { it.isDigit() }.take(8).ifBlank { "0000" }
+  suspend fun registerAdminCredentials(
+    pinSalt: String,
+    pinHash: String,
+    deviceHash: String,
+    deviceLabel: String,
+    deviceShortSig: String,
+    onlyThisDevice: Boolean = true
+  ) {
     safeEdit {
-      it[Keys.ADMIN_PIN_ENABLED] = enabled
-      it[Keys.ADMIN_PIN_CODE] = cleanPin
+      it[Keys.ADMIN_REGISTERED] = true
+      it[Keys.ADMIN_PIN_ENABLED] = true
+      it[Keys.ADMIN_PIN_SALT] = pinSalt
+      it[Keys.ADMIN_PIN_HASH] = pinHash
+      it[Keys.BOUND_ADMIN_DEVICE_HASH] = deviceHash
+      it[Keys.BOUND_ADMIN_DEVICE_LABEL] = deviceLabel
+      it[Keys.BOUND_ADMIN_SHORT_SIG] = deviceShortSig
+      it[Keys.ADMIN_ONLY_THIS_DEVICE] = onlyThisDevice
     }
+  }
+
+  suspend fun updateAdminPinHash(pinSalt: String, pinHash: String) {
+    safeEdit {
+      it[Keys.ADMIN_REGISTERED] = true
+      it[Keys.ADMIN_PIN_ENABLED] = true
+      it[Keys.ADMIN_PIN_SALT] = pinSalt
+      it[Keys.ADMIN_PIN_HASH] = pinHash
+    }
+  }
+
+  suspend fun setAdminPinEnabled(enabled: Boolean) {
+    safeEdit { it[Keys.ADMIN_PIN_ENABLED] = enabled }
+  }
+
+  suspend fun bindAdminToDevice(
+    deviceHash: String,
+    deviceLabel: String,
+    deviceShortSig: String,
+    onlyThisDevice: Boolean
+  ) {
+    safeEdit {
+      it[Keys.BOUND_ADMIN_DEVICE_HASH] = deviceHash
+      it[Keys.BOUND_ADMIN_DEVICE_LABEL] = deviceLabel
+      it[Keys.BOUND_ADMIN_SHORT_SIG] = deviceShortSig
+      it[Keys.ADMIN_ONLY_THIS_DEVICE] = onlyThisDevice
+    }
+  }
+
+  suspend fun setAdminOnlyThisDevice(enabled: Boolean) {
+    safeEdit { it[Keys.ADMIN_ONLY_THIS_DEVICE] = enabled }
   }
 
   suspend fun setMaintenanceLockdown(enabled: Boolean) {
@@ -313,6 +395,18 @@ class VpnPreferencesRepository(private val context: Context) {
       val current = decodeCustomRelays(prefs[Keys.CUSTOM_RELAYS_JSON].orEmpty())
       val updated = current.filterNot { it.id == nodeId }
       prefs[Keys.CUSTOM_RELAYS_JSON] = encodeCustomRelays(updated)
+    }
+  }
+
+  suspend fun saveAutoPilotSettings(settings: AutoPilotSettings) {
+    safeEdit { prefs ->
+      prefs[Keys.AUTOPILOT_ENABLED] = settings.enabled
+      prefs[Keys.AUTOPILOT_WIFI_LOCK] = settings.autoProtectUntrustedWifi
+      prefs[Keys.AUTOPILOT_FASTEST_NODE] = settings.autoSwitchFastestNode
+      prefs[Keys.AUTOPILOT_DNS_OPT] = settings.autoOptimizeDns
+      prefs[Keys.AUTOPILOT_HEAL_TUNNEL] = settings.autoHealOnNetworkDrop
+      prefs[Keys.AUTOPILOT_LATENCY_THRESHOLD] = settings.latencyThresholdMs.coerceIn(60, 400)
+      prefs[Keys.AUTOPILOT_PROFILE] = settings.profile.id
     }
   }
 

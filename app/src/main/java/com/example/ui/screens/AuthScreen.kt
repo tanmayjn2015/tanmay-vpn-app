@@ -160,13 +160,13 @@ fun AuthScreen(
       ) {
         Column(modifier = Modifier.padding(22.dp)) {
           Text(
-            text = "Firebase Cloud Vault",
+            text = "Firebase Google Account Login",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground
           )
           Spacer(modifier = Modifier.height(6.dp))
           Text(
-            text = "Sign in with Google to synchronize your VPN server nodes, firewall rules, subscription tier, and Wi-Fi security audits across devices.",
+            text = "Sign in with your Google account via Firebase to sync your free VPN servers, custom DNS blocklists, Wi-Fi audits, and owner Admin Console access.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -175,22 +175,22 @@ fun AuthScreen(
 
           AuthFeatureBullet(
             icon = Icons.Rounded.CloudSync,
-            title = "Real-Time Firestore Sync",
-            subtitle = "Servers, custom blocklists & split-tunnel apps backed up in Cloud Firestore",
+            title = "100% Free VPN & Firestore Sync",
+            subtitle = "All global WireGuard nodes, 10 threat shields & cyber tools synced free",
             tint = vpnColors.telemetryCyan
           )
           Spacer(modifier = Modifier.height(10.dp))
           AuthFeatureBullet(
             icon = Icons.Rounded.VerifiedUser,
-            title = "Zero-Trust User Isolation",
-            subtitle = "Every document is locked strictly to your authenticated Firebase UID",
+            title = "Owner Admin Guard",
+            subtitle = "Admin Control unlocks only for tanmayjn2015@gmail.com on this authorized device",
             tint = vpnColors.protectedGreen
           )
           Spacer(modifier = Modifier.height(10.dp))
           AuthFeatureBullet(
             icon = Icons.Rounded.Lock,
-            title = "Passwordless Google Sign-In",
-            subtitle = "One-tap Jetpack Credential Manager authentication",
+            title = "One-Tap Google Credential Login",
+            subtitle = "Passwordless Jetpack Credential Manager + Firebase Authentication",
             tint = vpnColors.accentMagenta
           )
 

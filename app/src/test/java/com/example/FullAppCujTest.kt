@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,12 +13,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.CyberNetworkTools
+import com.example.data.VpnPreferencesRepository
 import com.example.data.VpnServerCatalog
 import com.example.firebase.UiState
 import com.example.model.AppDesignTheme
-import com.example.model.BillingCycle
 import com.example.model.DnsAction
 import com.example.model.SecurityPreset
 import com.example.model.SubscriptionTier
@@ -27,6 +29,7 @@ import com.example.ui.VpnViewModel
 import com.example.ui.theme.TanmayVpnTheme
 import com.example.vpn.VpnRuntimeController
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,6 +39,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
@@ -46,9 +50,17 @@ class FullAppCujTest {
   val composeTestRule = createComposeRule()
 
   @Before
-  fun resetRuntimeState() {
+  fun resetRuntimeState() = runBlocking {
+    ShadowBuild.reset()
+    val context: Context = ApplicationProvider.getApplicationContext()
+    VpnPreferencesRepository(context).resetAllToDefaults()
     VpnRuntimeController.clearLogs()
     VpnRuntimeController.updateConnectionState(VpnConnectionState.DISCONNECTED, null)
+  }
+
+  @After
+  fun cleanupDeviceShadows() {
+    ShadowBuild.reset()
   }
 
   private fun waitForCondition(timeoutMs: Long = 5000L, predicate: () -> Boolean) {
@@ -62,7 +74,7 @@ class FullAppCujTest {
   }
 
   @Test
-  fun `full five tab user journey works end to end in standalone local mode`() {
+  fun `full five tab user journey works end to end including device locked admin console`() {
     val app: Application = ApplicationProvider.getApplicationContext()
     val viewModel = VpnViewModel(app)
     var signedOutCalled = false
@@ -97,7 +109,7 @@ class FullAppCujTest {
     }
     composeTestRule.waitForIdle()
 
-    // 1. Shield Tab: verify standalone banner, power orb, intercepted feed & preset toggles
+    // 1. Shield Tab: verify standalone banner, power orb & preset toggles
     composeTestRule.onNodeWithTag("local_mode_notice_banner").assertIsDisplayed()
     composeTestRule.onNodeWithTag("shield_dashboard_list")
       .performScrollToNode(hasTestTag("vpn_power_button"))
@@ -108,7 +120,7 @@ class FullAppCujTest {
     composeTestRule.waitForIdle()
     assertEquals(SecurityPreset.STEALTH_FORTRESS, viewModel.activePreset.value)
 
-    // 2. Servers Tab: search, filter, favorite, and verify server list
+    // 2. Servers Tab: search, select Zurich Ultra relay 100% free & return to Shield
     composeTestRule.onNodeWithTag("nav_tab_servers").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("server_search_input").performTextInput("Zurich")
@@ -116,21 +128,11 @@ class FullAppCujTest {
     composeTestRule.onNodeWithTag("servers_list")
       .performScrollToNode(hasTestTag("server_card_ch-zrh-01"))
     composeTestRule.onNodeWithTag("server_card_ch-zrh-01").assertIsDisplayed()
-
-    // Selecting an Ultra server on Free tier navigates to Plans tab cleanly
     composeTestRule.onNodeWithTag("server_card_ch-zrh-01").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("plans_list").assertIsDisplayed()
+    waitForCondition { viewModel.settings.value.selectedServerId == "ch-zrh-01" }
+    composeTestRule.onNodeWithTag("shield_dashboard_list").assertIsDisplayed()
 
-    // 3. Plans Tab: toggle Annual/Monthly billing cycles and inspect all tier cards
-    composeTestRule.onNodeWithTag("billing_cycle_annual").performClick()
-    waitForCondition { viewModel.settings.value.billingCycle == BillingCycle.ANNUAL }
-    assertEquals(BillingCycle.ANNUAL, viewModel.settings.value.billingCycle)
-    composeTestRule.onNodeWithTag("plans_list")
-      .performScrollToNode(hasTestTag("plan_card_ultra"))
-    composeTestRule.onNodeWithTag("plan_card_ultra").assertIsDisplayed()
-
-    // 4. Security Tab: inspect domain threat, add starter pack, generate passphrase, filter logs
+    // 3. Security Tab: domain inspector, blocklist starter pack, key generator & CIDR preset
     composeTestRule.onNodeWithTag("nav_tab_security").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("security_center_list")
@@ -154,13 +156,18 @@ class FullAppCujTest {
     composeTestRule.waitForIdle()
     assertTrue(viewModel.generatedPassphrase.value != keyBefore)
 
+    composeTestRule.onNodeWithTag("security_center_list")
+      .performScrollToNode(hasTestTag("subnet_preset_10_8_0_0_24"))
+    composeTestRule.onNodeWithTag("subnet_preset_10_8_0_0_24").performClick()
+    assertEquals("10.8.0.1", viewModel.subnetReport.value?.firstUsableHost)
+
     // Verify Cloud Audit Log is hidden when isCloudEnabled = false
     assertTrue(
       composeTestRule.onAllNodesWithTag("save_cloud_audit_button")
         .fetchSemanticsNodes().isEmpty()
     )
 
-    // 5. Apps & Settings Tab: verify local storage badge, hidden Sign Out, theme & MTU change
+    // 4. Apps & Settings Tab: verify local storage badge, hidden Sign Out, theme & MTU change
     composeTestRule.onNodeWithTag("nav_tab_apps").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Local Device Storage Mode").assertIsDisplayed()
@@ -182,6 +189,15 @@ class FullAppCujTest {
     waitForCondition { viewModel.settings.value.mtuSize == 1280 }
     assertEquals(1280, viewModel.settings.value.mtuSize)
     assertFalse(signedOutCalled)
+
+    // 5. Admin Tab in Local Mode: strictly blocked until Firebase Google Account tanmayjn2015@gmail.com signs in
+    composeTestRule.onNodeWithTag("nav_tab_admin").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_unauthorized_email_card").assertIsDisplayed()
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("admin_first_run_setup_card")
+        .fetchSemanticsNodes().isEmpty()
+    )
   }
 
   @Test
@@ -229,12 +245,145 @@ class FullAppCujTest {
     composeTestRule.onNodeWithTag("save_cloud_audit_button").performClick()
     assertTrue(cloudAuditSaved)
 
-    // Apps tab shows Firestore Cloud Synced + Sign Out button
+    // Apps tab shows Firebase Google Synced + Sign Out button
     composeTestRule.onNodeWithTag("nav_tab_apps").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Firestore Cloud Synced").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("sign_out_button").performClick()
+    composeTestRule.onNodeWithText("Firebase Google Synced").assertIsDisplayed()
+
+    // Admin tab blocks non-admin Google email and lets user switch account via Sign Out
+    composeTestRule.onNodeWithTag("nav_tab_admin").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_unauthorized_email_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_switch_google_account_btn"))
+    composeTestRule.onNodeWithTag("admin_switch_google_account_btn").performClick()
+    composeTestRule.waitForIdle()
     assertTrue(signOutTriggered)
+  }
+
+  @Test
+  fun `authorized admin tanmayjn2015 gmail account unlocks admin panel on this device only`() {
+    val app: Application = ApplicationProvider.getApplicationContext()
+    val viewModel = VpnViewModel(app)
+
+    composeTestRule.setContent {
+      TanmayVpnTheme(designTheme = AppDesignTheme.PREMIUM_NEON) {
+        val snackbarHostState = remember { SnackbarHostState() }
+        VpnWorkspaceContent(
+          viewModel = viewModel,
+          snackbarHostState = snackbarHostState,
+          userDisplayName = "Tanmay Owner",
+          userEmail = "tanmayjn2015@gmail.com",
+          isCloudEnabled = true,
+          isCloudSynced = true,
+          localModeBanner = null,
+          cloudAuditsState = UiState.Success(emptyList()),
+          cloudSpeedTestsState = UiState.Success(emptyList()),
+          onRecordSpeedBenchmark = { _, _, _ -> },
+          onDeleteCloudSpeedTest = {},
+          onSaveCloudAudit = {},
+          onDeleteCloudAudit = {},
+          onSignOut = {},
+          autoConnectKey = "admin_uid"
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Dashboard shows owner Google account badge and 1-Tap Specialty Quick-Hop
+    composeTestRule.onNodeWithTag("dashboard_google_account_label").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("shield_dashboard_list")
+      .performScrollToNode(hasTestTag("quick_mode_DOUBLE_HOP"))
+    composeTestRule.onNodeWithTag("quick_mode_DOUBLE_HOP").performClick()
+    waitForCondition { viewModel.selectedServer.value.isDoubleHop }
+
+    // Apps tab shows ADMIN OWNER badge
+    composeTestRule.onNodeWithTag("nav_tab_apps").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_admin_owner_badge").assertIsDisplayed()
+
+    // Security tab: test new URL Phishing Safety Analyzer & Hash Digest Studio
+    composeTestRule.onNodeWithTag("nav_tab_security").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("security_center_list")
+      .performScrollToNode(hasTestTag("inspect_url_safety_button"))
+    composeTestRule.onNodeWithTag("inspect_url_safety_button").performClick()
+    waitForCondition { viewModel.urlSafetyReport.value?.isSafe == true }
+    composeTestRule.onNodeWithTag("security_center_list")
+      .performScrollToNode(hasTestTag("url_safety_result_card"))
+    composeTestRule.onNodeWithTag("url_safety_result_card").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("security_center_list")
+      .performScrollToNode(hasTestTag("compute_hash_button"))
+    composeTestRule.onNodeWithTag("compute_hash_button").performClick()
+    composeTestRule.onNodeWithTag("security_center_list")
+      .performScrollToNode(hasTestTag("hash_studio_result_card"))
+    composeTestRule.onNodeWithTag("hash_studio_result_card").assertIsDisplayed()
+
+    // Admin Tab: First-run claim on this device -> JSON backup -> broadcast -> lock -> wrong PIN -> login -> foreign device lock
+    composeTestRule.onNodeWithTag("nav_tab_admin").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_first_run_setup_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_setup_pin_input"))
+    composeTestRule.onNodeWithTag("admin_setup_pin_input").performTextInput("8524")
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_setup_confirm_pin_input"))
+    composeTestRule.onNodeWithTag("admin_setup_confirm_pin_input").performTextInput("8524")
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_claim_device_btn"))
+    composeTestRule.onNodeWithTag("admin_claim_device_btn").performClick()
+    waitForCondition {
+      viewModel.settings.value.adminRegistered && viewModel.isAdminSessionUnlocked.value
+    }
+
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_export_json_backup_btn"))
+    composeTestRule.onNodeWithTag("admin_export_json_backup_btn").performClick()
+
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_banner_input"))
+    composeTestRule.onNodeWithTag("admin_banner_input").performTextInput("Zero-Log Guard Online")
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("save_admin_banner_btn"))
+    composeTestRule.onNodeWithTag("save_admin_banner_btn").performClick()
+    waitForCondition {
+      viewModel.settings.value.adminNoticeBanner == "Zero-Log Guard Online"
+    }
+
+    composeTestRule.onNodeWithTag("nav_tab_shield").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("shield_dashboard_list")
+      .performScrollToNode(hasTestTag("admin_broadcast_banner"))
+    composeTestRule.onNodeWithTag("admin_broadcast_banner").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("nav_tab_admin").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("lock_admin_now_btn"))
+    composeTestRule.onNodeWithTag("lock_admin_now_btn").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_login_card").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_unlock_pin_input"))
+    composeTestRule.onNodeWithTag("admin_unlock_pin_input").performTextInput("9999")
+    composeTestRule.onNodeWithTag("admin_unlock_button").performClick()
+    composeTestRule.waitForIdle()
+    assertFalse(viewModel.isAdminSessionUnlocked.value)
+
+    composeTestRule.onNodeWithTag("admin_unlock_pin_input").performTextReplacement("8524")
+    composeTestRule.onNodeWithTag("admin_unlock_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(viewModel.isAdminSessionUnlocked.value)
+
+    ShadowBuild.setModel("FOREIGN-UNAUTHORIZED-DEVICE")
+    viewModel.refreshCurrentDeviceInfo()
+    composeTestRule.waitForIdle()
+    assertFalse(viewModel.isAdminSessionUnlocked.value)
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_unauthorized_device_card"))
+    composeTestRule.onNodeWithTag("admin_unauthorized_device_card").assertIsDisplayed()
   }
 
   @Test
@@ -271,22 +420,17 @@ class FullAppCujTest {
   }
 
   @Test
-  fun `subscription tier gating and cyber network input validation behave safely`() {
+  fun `all protocols servers and kill switch are free and cyber validation behaves safely`() {
     val app: Application = ApplicationProvider.getApplicationContext()
     val viewModel = VpnViewModel(app)
 
     viewModel.setSubscriptionTier(SubscriptionTier.FREE, silent = true)
-    assertFalse(viewModel.setProtocol(VpnProtocol.WIREGUARD))
-    assertFalse(viewModel.setKillSwitch(true))
-
-    val ultraNode = VpnServerCatalog.defaultNodes.first { it.requiredTier == SubscriptionTier.ULTRA }
-    assertFalse(viewModel.selectServer(ultraNode, autoReconnect = false))
-
-    viewModel.setSubscriptionTier(SubscriptionTier.ULTRA, silent = true)
-    waitForCondition { viewModel.settings.value.subscriptionTier == SubscriptionTier.ULTRA }
     assertTrue(viewModel.setProtocol(VpnProtocol.WIREGUARD))
     assertTrue(viewModel.setKillSwitch(true))
-    assertTrue(viewModel.selectServer(ultraNode, autoReconnect = false))
+
+    val doubleHopNode = VpnServerCatalog.defaultNodes.first { it.isDoubleHop }
+    assertTrue(viewModel.selectServer(doubleHopNode, autoReconnect = false))
+    waitForCondition { viewModel.settings.value.selectedServerId == doubleHopNode.id }
 
     runBlocking {
       assertTrue(CyberNetworkTools.scanHostPorts("   ").isFailure)

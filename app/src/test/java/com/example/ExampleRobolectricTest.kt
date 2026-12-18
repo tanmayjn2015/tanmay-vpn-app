@@ -5,17 +5,18 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import com.example.billing.PlayBillingUiState
+import com.example.auth.DeviceAdminSecurity
+import com.example.auth.DeviceHardwareInfo
 import com.example.data.VpnServerCatalog
 import com.example.firebase.UiState
 import com.example.model.AppDesignTheme
-import com.example.model.BillingCycle
 import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.DnsResolverOption
@@ -29,14 +30,13 @@ import com.example.model.VpnConnectionState
 import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
 import com.example.model.VpnTelemetry
-import com.example.ui.screens.PlansScreen
+import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.SecurityCenterScreen
 import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.ShieldDashboardScreen
 import com.example.ui.screens.SplitTunnelAndSettingsScreen
 import com.example.ui.theme.TanmayVpnTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -52,14 +52,14 @@ class ExampleRobolectricTest {
   val composeTestRule = createComposeRule()
 
   @Test
-  fun `subscription tier entitlements enforce free and paid plans`() {
+  fun `all subscription tiers and specialty nodes are unlocked 100 percent free`() {
     assertTrue(SubscriptionTier.FREE.includes(SubscriptionTier.FREE))
-    assertFalse(SubscriptionTier.FREE.includes(SubscriptionTier.PRO))
-    assertFalse(SubscriptionTier.FREE.includes(SubscriptionTier.ULTRA))
+    assertTrue(SubscriptionTier.FREE.includes(SubscriptionTier.PRO))
+    assertTrue(SubscriptionTier.FREE.includes(SubscriptionTier.ULTRA))
 
     assertTrue(SubscriptionTier.PRO.includes(SubscriptionTier.FREE))
     assertTrue(SubscriptionTier.PRO.includes(SubscriptionTier.PRO))
-    assertFalse(SubscriptionTier.PRO.includes(SubscriptionTier.ULTRA))
+    assertTrue(SubscriptionTier.PRO.includes(SubscriptionTier.ULTRA))
 
     assertTrue(SubscriptionTier.ULTRA.includes(SubscriptionTier.FREE))
     assertTrue(SubscriptionTier.ULTRA.includes(SubscriptionTier.PRO))
@@ -70,7 +70,7 @@ class ExampleRobolectricTest {
   fun `app metadata string resources match branding and firestore config`() {
     val context: Context = ApplicationProvider.getApplicationContext()
     assertEquals("TANMAY VPN APP", context.getString(R.string.app_name))
-    assertEquals("Secure • Private • Unlimited", context.getString(R.string.app_tagline))
+    assertEquals("100% Free • Private • Admin Guard", context.getString(R.string.app_tagline))
     assertTrue(context.getString(R.string.firestore_database_id).isNotBlank())
   }
 
@@ -160,7 +160,7 @@ class ExampleRobolectricTest {
         ServersScreen(
           servers = VpnServerCatalog.defaultNodes,
           selectedServerId = "in-mum-01",
-          currentTier = SubscriptionTier.PRO,
+          currentTier = SubscriptionTier.FREE,
           favoriteIds = setOf("in-mum-01"),
           searchQuery = "",
           selectedRegion = ServerRegion.ALL,
@@ -320,30 +320,264 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `plans screen renders google play billing cycle and subscription purchase button`() {
-    var selectedCycle: BillingCycle? = null
-    var boughtTier: SubscriptionTier? = null
+  fun `admin panel handles first run setup login and unauthorized device blocking`() {
+    val vivoInfo = DeviceHardwareInfo(
+      fingerprintHash = "abc123fingerprint",
+      shortSignature = "ABC1-23FI-NGER",
+      deviceLabel = "vivo Z1Pro (PD1911F) • Android 11",
+      manufacturer = "vivo",
+      model = "PD1911F",
+      osVersion = "11",
+      sdkInt = 30,
+      securityPatch = "2022-01-01",
+      hardwareBoard = "sdm712",
+      buildDisplay = "PD1911F_EX_A_7.71.1",
+      totalRamMb = 4096L,
+      isDebuggable = false
+    )
 
+    var registeredPin: String? = null
+    val sampleAudit = NetworkSecurityAudit(
+      transportLabel = "Wi-Fi",
+      isWifiConnected = true,
+      isInternetValidated = true,
+      isVpnTransportActive = false,
+      hasCaptivePortal = false,
+      isMetered = false,
+      underlyingDnsLabel = "9.9.9.9",
+      interfaceName = "wlan0",
+      securityScore = 85,
+      activeProtectionsCount = 8,
+      totalProtectionsCount = 10,
+      statusMessage = "Ready",
+      recommendations = emptyList()
+    )
+
+    // 1. First-run Admin Claim flow
     composeTestRule.setContent {
       TanmayVpnTheme(designTheme = AppDesignTheme.PREMIUM_NEON) {
-        PlansScreen(
-          currentTier = SubscriptionTier.FREE,
-          billingCycle = BillingCycle.MONTHLY,
-          billingState = PlayBillingUiState(isPlayStoreConnected = true),
-          onSelectBillingCycle = { selectedCycle = it },
-          onBuyViaGooglePlay = { boughtTier = it },
-          onRestorePurchases = {},
-          onManagePlaySubscriptions = {}
+        AdminPanelScreen(
+          settings = VpnSettingsState(adminRegistered = false),
+          connectionState = VpnConnectionState.DISCONNECTED,
+          telemetry = VpnTelemetry(),
+          networkAudit = sampleAudit,
+          totalServerCount = 24,
+          customRelays = emptyList(),
+          deviceInfo = vivoInfo,
+          isAdminUnlocked = false,
+          adminAuthError = null,
+          adminAuditLog = emptyList(),
+          wireGuardConfigTemplate = "[Interface]",
+          onRegisterAdminOnThisDevice = { pin ->
+            registeredPin = pin
+            true
+          },
+          onVerifyPin = { false },
+          onLockAdmin = {},
+          onUpdateAdminPin = { _, _ -> false },
+          onSetAdminOnlyThisDevice = {},
+          onRebindDevice = {},
+          onSetAdminNoticeBanner = {},
+          onSetMaintenanceLockdown = {},
+          onAddCustomRelay = { _, _, _, _ -> false },
+          onRemoveCustomRelay = {},
+          onEnableEnterpriseLockdown = {},
+          onInstallAllStarterPacks = {},
+          onImportBulkDomains = { 0 },
+          onSimulateThreatProbe = { _, _ -> },
+          onForceDisconnectVpn = {},
+          onClearAllBypasses = {},
+          onClearDnsLogs = {},
+          onShareDiagnosticReport = {},
+          onResetAllSettings = {},
+          signedInEmail = DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL,
+          isFirebaseGoogleSignedIn = true
         )
       }
     }
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("billing_cycle_annual").performClick()
-    assertEquals(BillingCycle.ANNUAL, selectedCycle)
+    composeTestRule.onNodeWithTag("admin_first_run_setup_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_setup_pin_input"))
+    composeTestRule.onNodeWithTag("admin_setup_pin_input").performTextInput("8524")
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_setup_confirm_pin_input"))
+    composeTestRule.onNodeWithTag("admin_setup_confirm_pin_input").performTextInput("8524")
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_claim_device_btn"))
+    composeTestRule.onNodeWithTag("admin_claim_device_btn").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("8524", registeredPin)
+  }
 
-    composeTestRule.onNodeWithTag("plans_list")
-      .performScrollToNode(hasTestTag("buy_google_play_btn_pro"))
-    composeTestRule.onNodeWithTag("buy_google_play_btn_pro").performClick()
-    assertEquals(SubscriptionTier.PRO, boughtTier)
+  @Test
+  fun `admin panel blocks unauthorized foreign device and verifies login on bound device`() {
+    val ownerInfo = DeviceHardwareInfo(
+      fingerprintHash = "owner_device_hash_1",
+      shortSignature = "OWN1-DEV2-ICE3",
+      deviceLabel = "vivo Z1Pro (PD1911F) • Android 11",
+      manufacturer = "vivo",
+      model = "PD1911F",
+      osVersion = "11",
+      sdkInt = 30,
+      securityPatch = "2022-01-01",
+      hardwareBoard = "sdm712",
+      buildDisplay = "PD1911F_EX_A_7.71.1",
+      totalRamMb = 4096L,
+      isDebuggable = false
+    )
+    val foreignInfo = ownerInfo.copy(
+      fingerprintHash = "foreign_device_hash_9",
+      shortSignature = "FOR9-EIG8-N777",
+      deviceLabel = "Other Phone • Android 14"
+    )
+    val (_, hash) = DeviceAdminSecurity.hashAdminPin("7391")
+    val sampleAudit = NetworkSecurityAudit(
+      transportLabel = "Wi-Fi",
+      isWifiConnected = true,
+      isInternetValidated = true,
+      isVpnTransportActive = false,
+      hasCaptivePortal = false,
+      isMetered = false,
+      underlyingDnsLabel = "9.9.9.9",
+      interfaceName = "wlan0",
+      securityScore = 85,
+      activeProtectionsCount = 8,
+      totalProtectionsCount = 10,
+      statusMessage = "Ready",
+      recommendations = emptyList()
+    )
+
+    composeTestRule.setContent {
+      TanmayVpnTheme(designTheme = AppDesignTheme.PREMIUM_NEON) {
+        AdminPanelScreen(
+          settings = VpnSettingsState(
+            adminRegistered = true,
+            adminPinHash = hash,
+            boundAdminDeviceHash = ownerInfo.fingerprintHash,
+            boundAdminDeviceLabel = ownerInfo.deviceLabel,
+            boundAdminShortSig = ownerInfo.shortSignature,
+            adminOnlyThisDevice = true
+          ),
+          connectionState = VpnConnectionState.DISCONNECTED,
+          telemetry = VpnTelemetry(),
+          networkAudit = sampleAudit,
+          totalServerCount = 24,
+          customRelays = emptyList(),
+          deviceInfo = foreignInfo,
+          isAdminUnlocked = false,
+          adminAuthError = null,
+          adminAuditLog = emptyList(),
+          wireGuardConfigTemplate = "[Interface]",
+          onRegisterAdminOnThisDevice = { false },
+          onVerifyPin = { false },
+          onLockAdmin = {},
+          onUpdateAdminPin = { _, _ -> false },
+          onSetAdminOnlyThisDevice = {},
+          onRebindDevice = {},
+          onSetAdminNoticeBanner = {},
+          onSetMaintenanceLockdown = {},
+          onAddCustomRelay = { _, _, _, _ -> false },
+          onRemoveCustomRelay = {},
+          onEnableEnterpriseLockdown = {},
+          onInstallAllStarterPacks = {},
+          onImportBulkDomains = { 0 },
+          onSimulateThreatProbe = { _, _ -> },
+          onForceDisconnectVpn = {},
+          onClearAllBypasses = {},
+          onClearDnsLogs = {},
+          onShareDiagnosticReport = {},
+          onResetAllSettings = {},
+          signedInEmail = DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL,
+          isFirebaseGoogleSignedIn = true
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_unauthorized_device_card").assertIsDisplayed()
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("admin_login_card")
+        .fetchSemanticsNodes().isEmpty()
+    )
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("admin_enterprise_lockdown_btn")
+        .fetchSemanticsNodes().isEmpty()
+    )
+  }
+
+  @Test
+  fun `admin panel strictly blocks non-admin google accounts and offers account switch`() {
+    val deviceInfo = DeviceAdminSecurity.inspectCurrentDevice(ApplicationProvider.getApplicationContext())
+    val sampleAudit = NetworkSecurityAudit(
+      transportLabel = "Wi-Fi",
+      isWifiConnected = true,
+      isInternetValidated = true,
+      isVpnTransportActive = false,
+      hasCaptivePortal = false,
+      isMetered = false,
+      underlyingDnsLabel = "9.9.9.9",
+      interfaceName = "wlan0",
+      securityScore = 85,
+      activeProtectionsCount = 8,
+      totalProtectionsCount = 10,
+      statusMessage = "Ready",
+      recommendations = emptyList()
+    )
+    var switched = false
+
+    composeTestRule.setContent {
+      TanmayVpnTheme(designTheme = AppDesignTheme.PREMIUM_NEON) {
+        AdminPanelScreen(
+          settings = VpnSettingsState(adminRegistered = false),
+          connectionState = VpnConnectionState.DISCONNECTED,
+          telemetry = VpnTelemetry(),
+          networkAudit = sampleAudit,
+          totalServerCount = 24,
+          customRelays = emptyList(),
+          deviceInfo = deviceInfo,
+          isAdminUnlocked = true,
+          adminAuthError = null,
+          adminAuditLog = emptyList(),
+          wireGuardConfigTemplate = "[Interface]",
+          onRegisterAdminOnThisDevice = { false },
+          onVerifyPin = { false },
+          onLockAdmin = {},
+          onUpdateAdminPin = { _, _ -> false },
+          onSetAdminOnlyThisDevice = {},
+          onRebindDevice = {},
+          onSetAdminNoticeBanner = {},
+          onSetMaintenanceLockdown = {},
+          onAddCustomRelay = { _, _, _, _ -> false },
+          onRemoveCustomRelay = {},
+          onEnableEnterpriseLockdown = {},
+          onInstallAllStarterPacks = {},
+          onImportBulkDomains = { 0 },
+          onSimulateThreatProbe = { _, _ -> },
+          onForceDisconnectVpn = {},
+          onClearAllBypasses = {},
+          onClearDnsLogs = {},
+          onShareDiagnosticReport = {},
+          onResetAllSettings = {},
+          signedInEmail = "otheruser@gmail.com",
+          isFirebaseGoogleSignedIn = true,
+          onSwitchGoogleAccount = { switched = true }
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_unauthorized_email_card").assertIsDisplayed()
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("admin_first_run_setup_card")
+        .fetchSemanticsNodes().isEmpty()
+    )
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("admin_enterprise_lockdown_btn")
+        .fetchSemanticsNodes().isEmpty()
+    )
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_switch_google_account_btn"))
+    composeTestRule.onNodeWithTag("admin_switch_google_account_btn").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(switched)
   }
 }

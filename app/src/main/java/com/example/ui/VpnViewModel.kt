@@ -6,14 +6,23 @@ import android.net.VpnService
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.auth.DeviceAdminSecurity
+import com.example.auth.DeviceHardwareInfo
+import com.example.automation.AutoPilotEvent
+import com.example.automation.AutoPilotProfile
+import com.example.automation.AutoPilotSettings
+import com.example.automation.AutoPilotUiState
+import com.example.automation.VpnAutoPilotEngine
 import com.example.data.CyberNetworkTools
 import com.example.data.NetworkSecurityAuditor
 import com.example.data.VpnPreferencesRepository
 import com.example.data.VpnServerCatalog
 import com.example.firebase.CloudUserProfile
 import com.example.firebase.CloudVpnConfig
+import com.example.model.AdminAuditEvent
 import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
+import com.example.model.CryptoHashReport
 import com.example.model.DnsAction
 import com.example.model.DnsResolverOption
 import com.example.model.DohLookupReport
@@ -34,10 +43,13 @@ import com.example.model.SpeedBenchmarkResult
 import com.example.model.SubnetAnalysisReport
 import com.example.model.SubscriptionTier
 import com.example.model.TlsCertReport
+import com.example.model.UrlSafetyReport
 import com.example.model.VpnConnectionState
 import com.example.model.VpnProtocol
 import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
+import com.example.music.MusicPlayerController
+import com.example.music.MusicPlayerUiState
 import com.example.vpn.TanmayVpnService
 import com.example.vpn.ThreatBlocklist
 import com.example.vpn.VpnRuntimeController
@@ -158,6 +170,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   private val _isAuditingHeaders = MutableStateFlow(false)
   val isAuditingHeaders: StateFlow<Boolean> = _isAuditingHeaders
 
+  private val _urlSafetyReport = MutableStateFlow<UrlSafetyReport?>(null)
+  val urlSafetyReport: StateFlow<UrlSafetyReport?> = _urlSafetyReport
+
+  private val _cryptoHashReport = MutableStateFlow<CryptoHashReport?>(
+    CyberNetworkTools.computeSecurityHashes("TANMAY-VPN-SHIELD")
+  )
+  val cryptoHashReport: StateFlow<CryptoHashReport?> = _cryptoHashReport
+
   private val _activePreset = MutableStateFlow<SecurityPreset?>(SecurityPreset.BALANCED)
   val activePreset: StateFlow<SecurityPreset?> = _activePreset
 
@@ -173,14 +193,68 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   private val _uiNotice = MutableStateFlow<String?>(null)
   val uiNotice: StateFlow<String?> = _uiNotice
 
+  private val _autoPilotRuntime = MutableStateFlow(AutoPilotUiState())
+  private var nextAutoPilotEventId = 1L
+
+  val autoPilotSettings: StateFlow<AutoPilotSettings> = prefsRepo.autoPilotFlow
+    .stateIn(viewModelScope, SharingStarted.Eagerly, AutoPilotSettings())
+
+  val musicController = MusicPlayerController(
+    context = appContext,
+    scope = viewModelScope,
+    onNotice = { message -> _uiNotice.value = message }
+  )
+  val musicState: StateFlow<MusicPlayerUiState> = musicController.uiState
+
+  private val _signedInAccountEmail = MutableStateFlow("")
+  val signedInAccountEmail: StateFlow<String> = _signedInAccountEmail
+
+  private val _isFirebaseGoogleSignedIn = MutableStateFlow(false)
+  val isFirebaseGoogleSignedIn: StateFlow<Boolean> = _isFirebaseGoogleSignedIn
+
+  private val _isAdminEmailAuthorized = MutableStateFlow(false)
+  val isAdminEmailAuthorized: StateFlow<Boolean> = _isAdminEmailAuthorized
+
   private val _isAdminSessionUnlocked = MutableStateFlow(false)
   val isAdminSessionUnlocked: StateFlow<Boolean> = _isAdminSessionUnlocked
+
+  private val _currentDeviceInfo = MutableStateFlow(
+    DeviceAdminSecurity.inspectCurrentDevice(appContext)
+  )
+  val currentDeviceInfo: StateFlow<DeviceHardwareInfo> = _currentDeviceInfo
+
+  private val _adminAuthError = MutableStateFlow<String?>(null)
+  val adminAuthError: StateFlow<String?> = _adminAuthError
+
+  private val _adminAuditLog = MutableStateFlow<List<AdminAuditEvent>>(emptyList())
+  val adminAuditLog: StateFlow<List<AdminAuditEvent>> = _adminAuditLog
+
+  private var failedAdminAttempts = 0
+  private var adminLockoutUntilMs = 0L
+  private var nextAuditEventId = 1L
 
   val customRelays: StateFlow<List<VpnServerNode>> = prefsRepo.customRelaysFlow
     .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
   val settings: StateFlow<VpnSettingsState> = prefsRepo.settingsFlow
     .stateIn(viewModelScope, SharingStarted.Eagerly, VpnSettingsState())
+
+  val autoPilotState: StateFlow<AutoPilotUiState> = combine(
+    autoPilotSettings,
+    _autoPilotRuntime
+  ) { persistedSettings, runtime ->
+    val status = if (!persistedSettings.enabled) {
+      "Paused (Manual Mode)"
+    } else if (runtime.isSweeping) {
+      "Running Smart Sweep..."
+    } else {
+      "${persistedSettings.profile.label} Active"
+    }
+    runtime.copy(
+      settings = persistedSettings,
+      statusLabel = status
+    )
+  }.stateIn(viewModelScope, SharingStarted.Eagerly, AutoPilotUiState())
 
   val connectionState = VpnRuntimeController.connectionState
   val telemetry = VpnRuntimeController.telemetry
@@ -256,6 +330,16 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     pingAllServers()
     probeDnsResolvers()
+
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
+      delay(3_000L)
+      while (isActive) {
+        if (autoPilotSettings.value.enabled) {
+          executeAutoPilotSweep(manualTrigger = false)
+        }
+        delay(18_000L)
+      }
+    }
   }
 
   fun clearUiNotice() {
@@ -747,6 +831,13 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     )
   }
 
+  fun buildSelectedWireGuardConfig(): String {
+    return CyberNetworkTools.buildWireGuardConfigTemplate(
+      node = selectedServer.value,
+      settings = settings.value
+    )
+  }
+
   fun runSecurityDiagnostic() {
     if (_isRunningDiagnostic.value) return
     viewModelScope.launch(safeCoroutineHandler) {
@@ -876,6 +967,41 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun inspectUrlSafety(rawUrl: String) {
+    if (rawUrl.isBlank()) {
+      _uiNotice.value = "Enter a URL to inspect phishing & redirect safety."
+      return
+    }
+    _urlSafetyReport.value = CyberNetworkTools.inspectUrlSafety(rawUrl, settings.value)
+  }
+
+  fun computeSecurityHashes(input: String) {
+    _cryptoHashReport.value = CyberNetworkTools.computeSecurityHashes(input)
+  }
+
+  fun selectBestNodeForSpecialty(filter: ServerFeatureFilter) {
+    val all = _servers.value
+    val matching = when (filter) {
+      ServerFeatureFilter.ALL -> all
+      ServerFeatureFilter.DOUBLE_HOP -> all.filter { it.isDoubleHop }
+      ServerFeatureFilter.ANTI_MALWARE -> all.filter { it.isAntiMalware }
+      ServerFeatureFilter.LOW_PING -> all.filter { it.isGaming }
+      ServerFeatureFilter.STREAMING -> all.filter { it.isStreaming }
+    }.ifEmpty { all }
+    val best = matching.minByOrNull { it.latencyMs ?: Int.MAX_VALUE } ?: all.first()
+    selectServer(best, autoReconnect = true)
+    _uiNotice.value = "Quick-Hop routed to ${best.fullName} (${filter.label})"
+  }
+
+  fun buildAdminPolicyJsonBackup(): String {
+    return CyberNetworkTools.buildAdminPolicyJsonBackup(
+      settings = settings.value,
+      customRelays = customRelays.value,
+      adminEmail = _signedInAccountEmail.value.ifBlank { DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL },
+      deviceInfo = currentDeviceInfo.value
+    )
+  }
+
   fun refreshLanGatewayInfo() {
     viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       _lanGatewayInfo.value = NetworkSecurityAuditor.inspectLanGateway(appContext)
@@ -909,40 +1035,291 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  // --- Admin Panel Controls ---
+  // --- Firebase Google Admin Email + Device-Locked Admin Panel Authentication & Controls ---
+
+  fun updateSignedInGoogleAccount(email: String?, isFirebaseSignedIn: Boolean) {
+    val cleanEmail = email?.trim().orEmpty()
+    val authorized = DeviceAdminSecurity.isAuthorizedAdminEmail(cleanEmail, isFirebaseSignedIn)
+    _signedInAccountEmail.value = cleanEmail
+    _isFirebaseGoogleSignedIn.value = isFirebaseSignedIn
+    _isAdminEmailAuthorized.value = authorized
+    if (!authorized && _isAdminSessionUnlocked.value) {
+      _isAdminSessionUnlocked.value = false
+      _adminAuthError.value = null
+    }
+  }
+
+  fun refreshCurrentDeviceInfo(): DeviceHardwareInfo {
+    val live = DeviceAdminSecurity.inspectCurrentDevice(appContext)
+    _currentDeviceInfo.value = live
+    val cfg = settings.value
+    if (_isAdminSessionUnlocked.value &&
+      cfg.adminRegistered &&
+      cfg.adminOnlyThisDevice &&
+      !DeviceAdminSecurity.isDeviceAuthorized(live.fingerprintHash, cfg.boundAdminDeviceHash)
+    ) {
+      _isAdminSessionUnlocked.value = false
+    }
+    return live
+  }
+
+  fun isCurrentDeviceAuthorizedForAdmin(): Boolean {
+    val live = refreshCurrentDeviceInfo()
+    val cfg = settings.value
+    if (!cfg.adminRegistered || cfg.boundAdminDeviceHash.isBlank()) return true
+    if (!cfg.adminOnlyThisDevice) return true
+    return DeviceAdminSecurity.isDeviceAuthorized(live.fingerprintHash, cfg.boundAdminDeviceHash)
+  }
+
+  private fun appendAdminAudit(title: String, detail: String, isAlert: Boolean = false) {
+    val event = AdminAuditEvent(
+      id = nextAuditEventId++,
+      timestampMs = System.currentTimeMillis(),
+      title = title,
+      detail = detail,
+      isAlert = isAlert
+    )
+    _adminAuditLog.update { list -> (listOf(event) + list).take(25) }
+  }
+
+  private fun requireAdminAuthorized(actionLabel: String): Boolean {
+    if (!DeviceAdminSecurity.isAuthorizedAdminEmail(_signedInAccountEmail.value, _isFirebaseGoogleSignedIn.value)) {
+      _isAdminSessionUnlocked.value = false
+      val account = _signedInAccountEmail.value.ifBlank { "not signed in" }
+      appendAdminAudit(
+        title = "Unauthorized Google Account Blocked",
+        detail = "Attempted '$actionLabel' with $account",
+        isAlert = true
+      )
+      _uiNotice.value =
+        "Admin access restricted to Firebase Google account ${DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL}."
+      return false
+    }
+    val live = refreshCurrentDeviceInfo()
+    val cfg = settings.value
+    if (!cfg.adminRegistered) {
+      _uiNotice.value = "Complete Admin Device Setup first to $actionLabel."
+      return false
+    }
+    if (cfg.adminOnlyThisDevice &&
+      !DeviceAdminSecurity.isDeviceAuthorized(live.fingerprintHash, cfg.boundAdminDeviceHash)
+    ) {
+      _isAdminSessionUnlocked.value = false
+      appendAdminAudit(
+        title = "Unauthorized Device Blocked",
+        detail = "Attempted '$actionLabel' from ${live.deviceLabel} [${live.shortSignature}]",
+        isAlert = true
+      )
+      _uiNotice.value = "Access denied: Admin Panel is locked to ${cfg.boundAdminDeviceLabel.ifBlank { "owner device" }} only."
+      return false
+    }
+    if (!_isAdminSessionUnlocked.value) {
+      _uiNotice.value = "Admin login required to $actionLabel."
+      return false
+    }
+    return true
+  }
+
+  fun registerAdminOnThisDevice(pin: String): Boolean {
+    if (!DeviceAdminSecurity.isAuthorizedAdminEmail(_signedInAccountEmail.value, _isFirebaseGoogleSignedIn.value)) {
+      val msg =
+        "Sign in with Firebase Google account ${DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL} to claim Admin."
+      _adminAuthError.value = msg
+      _uiNotice.value = msg
+      appendAdminAudit(
+        title = "Blocked Admin Claim",
+        detail = "Account ${_signedInAccountEmail.value.ifBlank { "none" }} is not ${DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL}",
+        isAlert = true
+      )
+      return false
+    }
+    val live = refreshCurrentDeviceInfo()
+    val cfg = settings.value
+    if (cfg.adminRegistered) {
+      val msg = "Admin is already claimed on ${cfg.boundAdminDeviceLabel.ifBlank { "the owner device" }}."
+      _adminAuthError.value = msg
+      _uiNotice.value = msg
+      return false
+    }
+    val cleanPin = pin.trim()
+    val pinError = DeviceAdminSecurity.validateAdminPin(cleanPin)
+    if (pinError != null) {
+      _adminAuthError.value = pinError
+      _uiNotice.value = pinError
+      return false
+    }
+    val (salt, hash) = DeviceAdminSecurity.hashAdminPin(cleanPin)
+    _adminAuthError.value = null
+    failedAdminAttempts = 0
+    adminLockoutUntilMs = 0L
+    _isAdminSessionUnlocked.value = true
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.registerAdminCredentials(
+        pinSalt = salt,
+        pinHash = hash,
+        deviceHash = live.fingerprintHash,
+        deviceLabel = live.deviceLabel,
+        deviceShortSig = live.shortSignature,
+        onlyThisDevice = true
+      )
+      appendAdminAudit(
+        title = "Admin Claimed & Device Bound",
+        detail = "${DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL} -> ${live.deviceLabel} [${live.shortSignature}]"
+      )
+      _uiNotice.value = "Admin Panel locked exclusively to ${live.deviceLabel}"
+    }
+    return true
+  }
 
   fun verifyAdminPin(attempt: String): Boolean {
-    val matches = attempt.trim() == settings.value.adminPinCode
+    if (!DeviceAdminSecurity.isAuthorizedAdminEmail(_signedInAccountEmail.value, _isFirebaseGoogleSignedIn.value)) {
+      val msg =
+        "Access denied: Sign in with Firebase Google account ${DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL}."
+      _adminAuthError.value = msg
+      _isAdminSessionUnlocked.value = false
+      appendAdminAudit(
+        title = "Blocked Non-Admin Google Login",
+        detail = "Rejected ${_signedInAccountEmail.value.ifBlank { "unauthenticated" }}",
+        isAlert = true
+      )
+      _uiNotice.value = msg
+      return false
+    }
+    val live = refreshCurrentDeviceInfo()
+    val cfg = settings.value
+    if (!cfg.adminRegistered) {
+      _adminAuthError.value = "Register your Admin PIN on this device first."
+      return false
+    }
+    if (cfg.adminOnlyThisDevice &&
+      !DeviceAdminSecurity.isDeviceAuthorized(live.fingerprintHash, cfg.boundAdminDeviceHash)
+    ) {
+      val msg = "Access denied: Only ${cfg.boundAdminDeviceLabel.ifBlank { "the bound device" }} can open Admin Panel."
+      _adminAuthError.value = msg
+      _isAdminSessionUnlocked.value = false
+      appendAdminAudit(
+        title = "Blocked Foreign Device Login",
+        detail = "Rejected ${live.deviceLabel} [${live.shortSignature}]",
+        isAlert = true
+      )
+      _uiNotice.value = msg
+      return false
+    }
+
+    val now = System.currentTimeMillis()
+    if (now < adminLockoutUntilMs) {
+      val waitSec = ((adminLockoutUntilMs - now) / 1000L).coerceAtLeast(1L)
+      val msg = "Too many wrong attempts. Try again in ${waitSec}s."
+      _adminAuthError.value = msg
+      _uiNotice.value = msg
+      return false
+    }
+
+    val matches = DeviceAdminSecurity.verifyAdminPin(attempt, cfg.adminPinSalt, cfg.adminPinHash)
     if (matches) {
+      failedAdminAttempts = 0
+      adminLockoutUntilMs = 0L
+      _adminAuthError.value = null
       _isAdminSessionUnlocked.value = true
-      _uiNotice.value = "Admin console unlocked"
+      appendAdminAudit(
+        title = "Admin Login Verified",
+        detail = "${DeviceAdminSecurity.AUTHORIZED_ADMIN_EMAIL} on ${live.deviceLabel} [${live.shortSignature}]"
+      )
+      _uiNotice.value = "Admin session unlocked on verified device"
     } else {
-      _uiNotice.value = "Incorrect Admin PIN"
+      failedAdminAttempts += 1
+      val remaining = (5 - failedAdminAttempts).coerceAtLeast(0)
+      if (failedAdminAttempts >= 5) {
+        adminLockoutUntilMs = now + 30_000L
+        failedAdminAttempts = 0
+        _adminAuthError.value = "Admin login locked for 30s after 5 failed attempts."
+      } else {
+        _adminAuthError.value = "Incorrect Admin PIN ($remaining attempts left)."
+      }
+      appendAdminAudit(
+        title = "Failed Admin Login",
+        detail = "Wrong PIN entered on ${live.deviceLabel}",
+        isAlert = true
+      )
+      _uiNotice.value = _adminAuthError.value
     }
     return matches
   }
 
   fun lockAdminSession() {
     _isAdminSessionUnlocked.value = false
+    _adminAuthError.value = null
+    appendAdminAudit(
+      title = "Admin Session Locked",
+      detail = "Manual admin logout"
+    )
   }
 
-  fun setAdminPinLock(enabled: Boolean, pinCode: String) {
+  fun updateAdminPin(currentPin: String, newPin: String): Boolean {
+    if (!requireAdminAuthorized("update Admin PIN")) return false
+    val cfg = settings.value
+    if (!DeviceAdminSecurity.verifyAdminPin(currentPin, cfg.adminPinSalt, cfg.adminPinHash)) {
+      _uiNotice.value = "Current Admin PIN is incorrect."
+      return false
+    }
+    val pinError = DeviceAdminSecurity.validateAdminPin(newPin)
+    if (pinError != null) {
+      _uiNotice.value = pinError
+      return false
+    }
+    val (salt, hash) = DeviceAdminSecurity.hashAdminPin(newPin.trim())
     viewModelScope.launch(safeCoroutineHandler) {
-      prefsRepo.setAdminPinLock(enabled, pinCode)
-      if (!enabled) {
-        _isAdminSessionUnlocked.value = true
-      }
-      _uiNotice.value = if (enabled) {
-        "Admin PIN lock enabled"
+      prefsRepo.updateAdminPinHash(salt, hash)
+      appendAdminAudit("Admin PIN Updated", "PBKDF2-HMAC-SHA256 credential rotated")
+      _uiNotice.value = "Admin PIN updated securely"
+    }
+    return true
+  }
+
+  fun setAdminOnlyThisDevice(enabled: Boolean) {
+    if (!requireAdminAuthorized("change device lock policy")) return
+    val live = refreshCurrentDeviceInfo()
+    viewModelScope.launch(safeCoroutineHandler) {
+      if (enabled) {
+        prefsRepo.bindAdminToDevice(
+          deviceHash = live.fingerprintHash,
+          deviceLabel = live.deviceLabel,
+          deviceShortSig = live.shortSignature,
+          onlyThisDevice = true
+        )
+        appendAdminAudit("Single-Device Lock Enforced", "Bound strictly to ${live.deviceLabel}")
+        _uiNotice.value = "Admin Panel locked strictly to ${live.deviceLabel}"
       } else {
-        "Admin PIN lock disabled"
+        prefsRepo.setAdminOnlyThisDevice(false)
+        appendAdminAudit("Device Lock Relaxed", "Multi-device PIN mode enabled", isAlert = true)
+        _uiNotice.value = "Single-device restriction relaxed"
       }
     }
   }
 
+  fun rebindAdminToCurrentDevice() {
+    if (!requireAdminAuthorized("re-bind device")) return
+    val live = refreshCurrentDeviceInfo()
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.bindAdminToDevice(
+        deviceHash = live.fingerprintHash,
+        deviceLabel = live.deviceLabel,
+        deviceShortSig = live.shortSignature,
+        onlyThisDevice = true
+      )
+      appendAdminAudit("Device Binding Refreshed", "${live.deviceLabel} [${live.shortSignature}]")
+      _uiNotice.value = "Bound exclusively to ${live.deviceLabel}"
+    }
+  }
+
   fun setAdminNoticeBanner(banner: String) {
+    if (!requireAdminAuthorized("publish broadcast notice")) return
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.setAdminNoticeBanner(banner)
+      appendAdminAudit(
+        title = if (banner.isBlank()) "Cleared Broadcast" else "Published Broadcast",
+        detail = banner.trim().ifBlank { "Dashboard notice removed" }
+      )
       _uiNotice.value = if (banner.isBlank()) {
         "Cleared Admin broadcast banner"
       } else {
@@ -952,11 +1329,17 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setMaintenanceLockdown(enabled: Boolean) {
+    if (!requireAdminAuthorized("toggle maintenance lockdown")) return
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.setMaintenanceLockdown(enabled)
       if (enabled && connectionState.value == VpnConnectionState.CONNECTED) {
         disconnectVpn()
       }
+      appendAdminAudit(
+        title = if (enabled) "Maintenance Lockdown ON" else "Maintenance Lockdown OFF",
+        detail = if (enabled) "Paused new VPN tunnel connections" else "Resumed normal VPN operation",
+        isAlert = enabled
+      )
       _uiNotice.value = if (enabled) {
         "Maintenance Lockdown activated"
       } else {
@@ -975,6 +1358,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     isStreaming: Boolean = true,
     isGaming: Boolean = true
   ): Boolean {
+    if (!requireAdminAuthorized("provision custom relay")) return false
     val cleanCountry = country.trim()
     val cleanCity = city.trim()
     val cleanHost = hostAddress.trim()
@@ -1003,22 +1387,26 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     )
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.addCustomRelay(node)
+      appendAdminAudit("Provisioned Custom Relay", "${node.fullName} ($cleanHost)")
       _uiNotice.value = "Provisioned custom relay: ${node.fullName}"
     }
     return true
   }
 
   fun removeCustomServerNode(nodeId: String) {
+    if (!requireAdminAuthorized("remove custom relay")) return
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.removeCustomRelay(nodeId)
       if (settings.value.selectedServerId == nodeId) {
         prefsRepo.setSelectedServer("in-mum-01")
       }
+      appendAdminAudit("Removed Custom Relay", nodeId)
       _uiNotice.value = "Removed custom relay $nodeId"
     }
   }
 
   fun enableEnterpriseLockdown() {
+    if (!requireAdminAuthorized("enable Enterprise Lockdown")) return
     _activePreset.value = SecurityPreset.STEALTH_FORTRESS
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.setMalwareShield(true)
@@ -1033,6 +1421,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       prefsRepo.setIpv6LeakGuard(true)
       prefsRepo.setProtocol(VpnProtocol.WIREGUARD)
       prefsRepo.setDnsResolver(DnsResolverOption.QUAD9)
+      appendAdminAudit("10/10 Enterprise Lockdown", "Enabled WireGuard + Kill Switch + all 10 shields")
       _uiNotice.value = "Enterprise 10/10 Firewall Lockdown enabled"
       if (connectionState.value == VpnConnectionState.CONNECTED) {
         connectVpn()
@@ -1041,6 +1430,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun installAllStarterPacks() {
+    if (!requireAdminAuthorized("install threat packs")) return
     val combined = (
       ThreatBlocklist.telemetryStarterPack +
         ThreatBlocklist.webminerStarterPack +
@@ -1049,11 +1439,13 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       ).distinct()
     viewModelScope.launch(safeCoroutineHandler) {
       combined.forEach { prefsRepo.addCustomBlockedDomain(it) }
+      appendAdminAudit("Installed All Threat Packs", "${combined.size} rules added")
       _uiNotice.value = "Installed all 4 threat intelligence packs (${combined.size} rules)"
     }
   }
 
   fun importBulkBlockedDomains(rawText: String): Int {
+    if (!requireAdminAuthorized("import bulk firewall rules")) return 0
     val tokens = rawText.split(',', '\n', ';', ' ')
       .map { it.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/") }
       .filter { it.contains(".") && !it.contains(" ") }
@@ -1064,27 +1456,201 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
     viewModelScope.launch(safeCoroutineHandler) {
       tokens.forEach { prefsRepo.addCustomBlockedDomain(it) }
+      appendAdminAudit("Bulk Imported Firewall Rules", "${tokens.size} domain(s) blocked")
       _uiNotice.value = "Imported ${tokens.size} custom firewall rule(s)"
     }
     return tokens.size
   }
 
   fun simulateDnsThreatProbe(domain: String, action: DnsAction) {
+    if (!requireAdminAuthorized("simulate DNS threat probe")) return
     val cleanDomain = domain.trim().ifBlank { "probe-malware.invalid" }
     VpnRuntimeController.recordDnsEvent(
       domain = cleanDomain,
       action = action,
       resolverIp = if (action == DnsAction.ALLOWED) settings.value.dnsResolver.primaryIp else "Admin Firewall"
     )
+    appendAdminAudit("Simulated Firewall Probe", "$cleanDomain -> ${action.name}")
     _uiNotice.value = "Simulated DNS probe for $cleanDomain (${action.name})"
   }
 
   fun resetAllSettingsToDefault() {
+    if (!requireAdminAuthorized("perform factory reset")) return
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.resetAllToDefaults()
       _activePreset.value = SecurityPreset.BALANCED
       _isAdminSessionUnlocked.value = false
+      _adminAuthError.value = null
+      _adminAuditLog.value = emptyList()
       _uiNotice.value = "Reset all VPN & Admin settings to factory defaults"
     }
+  }
+
+  fun setAutoPilotEnabled(enabled: Boolean) {
+    val updated = autoPilotSettings.value.copy(enabled = enabled)
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.saveAutoPilotSettings(updated)
+      recordAutoPilotEvent(
+        title = if (enabled) "Auto-Pilot Armed" else "Auto-Pilot Paused",
+        detail = if (enabled) {
+          "Autonomous Wi-Fi hardening & node optimization enabled"
+        } else {
+          "Switched to manual security & server control"
+        },
+        actionTag = if (enabled) "ARMED" else "PAUSED"
+      )
+      _uiNotice.value = if (enabled) "Automatic VPN System enabled" else "Automatic VPN System paused"
+      if (enabled) {
+        executeAutoPilotSweep(manualTrigger = true)
+      }
+    }
+  }
+
+  fun selectAutoPilotProfile(profile: AutoPilotProfile) {
+    val updated = VpnAutoPilotEngine.settingsForProfile(profile)
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.saveAutoPilotSettings(updated)
+      recordAutoPilotEvent(
+        title = "Profile: ${profile.label}",
+        detail = profile.summary,
+        actionTag = "PROFILE"
+      )
+      _uiNotice.value = "Auto-Pilot profile set to ${profile.label}"
+      executeAutoPilotSweep(manualTrigger = true)
+    }
+  }
+
+  fun setAutoPilotWifiLock(enabled: Boolean) {
+    val updated = autoPilotSettings.value.copy(autoProtectUntrustedWifi = enabled)
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.saveAutoPilotSettings(updated)
+    }
+  }
+
+  fun setAutoPilotFastestNode(enabled: Boolean) {
+    val updated = autoPilotSettings.value.copy(autoSwitchFastestNode = enabled)
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.saveAutoPilotSettings(updated)
+    }
+  }
+
+  fun setAutoPilotDnsOptimize(enabled: Boolean) {
+    val updated = autoPilotSettings.value.copy(autoOptimizeDns = enabled)
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.saveAutoPilotSettings(updated)
+    }
+  }
+
+  fun setAutoPilotHealTunnel(enabled: Boolean) {
+    val updated = autoPilotSettings.value.copy(autoHealOnNetworkDrop = enabled)
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.saveAutoPilotSettings(updated)
+    }
+  }
+
+  fun runAutoPilotSweepNow() {
+    viewModelScope.launch(safeCoroutineHandler) {
+      executeAutoPilotSweep(manualTrigger = true)
+    }
+  }
+
+  private suspend fun executeAutoPilotSweep(manualTrigger: Boolean) {
+    if (_autoPilotRuntime.value.isSweeping) return
+    _autoPilotRuntime.update { it.copy(isSweeping = true) }
+    try {
+      val autoCfg = autoPilotSettings.value
+      val vpnCfg = settings.value
+      val liveAudit = withContext(Dispatchers.IO) {
+        NetworkSecurityAuditor.inspectCurrentNetwork(appContext, connectionState.value, vpnCfg)
+      }
+      _networkAudit.value = liveAudit
+
+      val decision = VpnAutoPilotEngine.evaluate(
+        autoSettings = autoCfg,
+        vpnSettings = vpnCfg,
+        currentServer = selectedServer.value,
+        servers = _servers.value,
+        audit = liveAudit,
+        dnsLatencies = _dnsLatencies.value
+      )
+
+      if (autoCfg.enabled) {
+        if (decision.hardenSecurityShields) {
+          prefsRepo.setMalwareShield(true)
+          prefsRepo.setPhishingGuard(true)
+          prefsRepo.setDohEncryptedDns(true)
+          prefsRepo.setDnsLeakProtection(true)
+          prefsRepo.setIpv6LeakGuard(true)
+          if (autoCfg.profile == AutoPilotProfile.PUBLIC_WIFI_FORTRESS) {
+            prefsRepo.setKillSwitch(true)
+          }
+        }
+        decision.recommendedProtocol?.let { prefsRepo.setProtocol(it) }
+        decision.recommendedServer?.let { prefsRepo.setSelectedServer(it.id) }
+        decision.recommendedDns?.let { prefsRepo.setDnsResolver(it) }
+
+        if (decision.actionReasons.isNotEmpty()) {
+          decision.actionReasons.forEach { reason ->
+            recordAutoPilotEvent(
+              title = "Auto-Pilot Optimized",
+              detail = reason,
+              actionTag = "AUTO",
+              isAlert = decision.hardenSecurityShields
+            )
+          }
+          if (decision.triggerTunnelReload && connectionState.value == VpnConnectionState.CONNECTED) {
+            repairWifiTunnel()
+          }
+          if (manualTrigger) {
+            _uiNotice.value = decision.actionReasons.first()
+          }
+        } else if (manualTrigger) {
+          recordAutoPilotEvent(
+            title = "Perimeter Verified",
+            detail = "All shields, DNS (${vpnCfg.dnsResolver.displayName}) & node (${selectedServer.value.fullName}) already optimal.",
+            actionTag = "VERIFIED"
+          )
+          _uiNotice.value = "Auto-Pilot verified: all protections optimal (${decision.automationHealthScore}%)"
+        }
+      } else if (manualTrigger) {
+        _uiNotice.value = "Enable Automatic System first to run autonomous optimization."
+      }
+
+      val now = System.currentTimeMillis()
+      _autoPilotRuntime.update { current ->
+        current.copy(
+          lastSweepTimestampMs = now,
+          totalAutomatedActions = current.totalAutomatedActions +
+            if (decision.actionReasons.isNotEmpty() || manualTrigger) 1 else 0,
+          automationHealthScore = decision.automationHealthScore
+        )
+      }
+    } finally {
+      _autoPilotRuntime.update { it.copy(isSweeping = false) }
+    }
+  }
+
+  private fun recordAutoPilotEvent(
+    title: String,
+    detail: String,
+    actionTag: String,
+    isAlert: Boolean = false
+  ) {
+    val event = AutoPilotEvent(
+      id = nextAutoPilotEventId++,
+      timestampMs = System.currentTimeMillis(),
+      title = title,
+      detail = detail,
+      actionTag = actionTag,
+      isAlert = isAlert
+    )
+    _autoPilotRuntime.update { state ->
+      state.copy(recentEvents = (listOf(event) + state.recentEvents).take(12))
+    }
+  }
+
+  override fun onCleared() {
+    musicController.release()
+    super.onCleared()
   }
 }

@@ -1,6 +1,5 @@
 package com.example.auth
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -11,6 +10,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -46,17 +46,12 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
   else -> null
 }
 
-@SuppressLint("DiscouragedApi")
 private fun resolveDefaultWebClientId(context: Context): String? {
-  val resId = context.resources.getIdentifier(
-    "default_web_client_id",
-    "string",
-    context.packageName
-  )
-  if (resId == 0) return null
-  return runCatching { context.getString(resId) }
-    .getOrNull()
-    ?.takeIf { it.isNotBlank() }
+  return try {
+    context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
+  } catch (_: Exception) {
+    null
+  }
 }
 
 fun attemptAutoSignIn(
@@ -90,7 +85,10 @@ fun attemptAutoSignIn(
 
   scope.launch {
     try {
-      val credential = credentialManager.getCredential(activity, request).credential
+      val response = kotlinx.coroutines.withTimeoutOrNull(1_200L) {
+        credentialManager.getCredential(activity, request)
+      }
+      val credential = response?.credential
       if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
         Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()

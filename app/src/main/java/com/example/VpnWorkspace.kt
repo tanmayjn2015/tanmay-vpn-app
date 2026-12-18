@@ -10,14 +10,22 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Apps
@@ -26,9 +34,16 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -45,6 +60,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,6 +88,7 @@ import com.example.model.VpnConnectionState
 import com.example.model.VpnProtocol
 import com.example.ui.VpnViewModel
 import com.example.ui.screens.AdminPanelScreen
+import com.example.ui.screens.MusicPlayerScreen
 import com.example.ui.screens.SecurityCenterScreen
 import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.ShieldDashboardScreen
@@ -82,6 +100,7 @@ const val ROUTE_SERVERS = "servers"
 const val ROUTE_SECURITY = "security"
 const val ROUTE_APPS = "apps"
 const val ROUTE_ADMIN = "admin"
+const val ROUTE_MUSIC = "music"
 
 data class NavTab(
   val route: String,
@@ -165,6 +184,8 @@ fun VpnWorkspaceContent(
   val isLookingUpDoh by viewModel.isLookingUpDoh.collectAsStateWithLifecycle()
   val httpHeaderReport by viewModel.httpHeaderReport.collectAsStateWithLifecycle()
   val isAuditingHeaders by viewModel.isAuditingHeaders.collectAsStateWithLifecycle()
+  val urlSafetyReport by viewModel.urlSafetyReport.collectAsStateWithLifecycle()
+  val cryptoHashReport by viewModel.cryptoHashReport.collectAsStateWithLifecycle()
   val activePreset by viewModel.activePreset.collectAsStateWithLifecycle()
   val dnsLogs by viewModel.dnsLogs.collectAsStateWithLifecycle()
   val lastError by viewModel.lastError.collectAsStateWithLifecycle()
@@ -176,7 +197,34 @@ fun VpnWorkspaceContent(
   val dnsLatencies by viewModel.dnsLatencies.collectAsStateWithLifecycle()
   val isProbingDns by viewModel.isProbingDns.collectAsStateWithLifecycle()
   val customRelays by viewModel.customRelays.collectAsStateWithLifecycle()
+  val isAdminEmailAuthorized by viewModel.isAdminEmailAuthorized.collectAsStateWithLifecycle()
   val isAdminSessionUnlocked by viewModel.isAdminSessionUnlocked.collectAsStateWithLifecycle()
+  val currentDeviceInfo by viewModel.currentDeviceInfo.collectAsStateWithLifecycle()
+  val adminAuthError by viewModel.adminAuthError.collectAsStateWithLifecycle()
+  val adminAuditLog by viewModel.adminAuditLog.collectAsStateWithLifecycle()
+  val musicState by viewModel.musicState.collectAsStateWithLifecycle()
+  val autoPilotState by viewModel.autoPilotState.collectAsStateWithLifecycle()
+  val wireGuardConfigTemplate = remember(selectedServer, settings) {
+    viewModel.buildSelectedWireGuardConfig()
+  }
+  val adminPolicyJsonBackup = remember(
+    settings,
+    customRelays,
+    userEmail,
+    currentDeviceInfo
+  ) {
+    viewModel.buildAdminPolicyJsonBackup()
+  }
+
+  LaunchedEffect(userEmail, isCloudEnabled) {
+    viewModel.updateSignedInGoogleAccount(userEmail, isCloudEnabled)
+  }
+
+  LaunchedEffect(currentRoute) {
+    if (currentRoute == ROUTE_ADMIN) {
+      viewModel.refreshCurrentDeviceInfo()
+    }
+  }
 
   val vpnPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.StartActivityForResult()
@@ -281,33 +329,55 @@ fun VpnWorkspaceContent(
       contentWindowInsets = WindowInsets.safeDrawing,
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
       bottomBar = {
-        if (!useNavRail) {
-          NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-            windowInsets = WindowInsets.navigationBars
+        Column {
+          val activeSong = musicState.currentSong
+          if (currentRoute != ROUTE_MUSIC &&
+            activeSong != null &&
+            (musicState.isPlaying || musicState.positionMs > 0L)
           ) {
-            navTabs.forEach { tab ->
-              val selected = currentRoute == tab.route
-              val label = stringResource(id = tab.labelRes)
-              NavigationBarItem(
-                selected = selected,
-                onClick = { navigateToTab(tab.route) },
-                icon = {
-                  Icon(
-                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                    contentDescription = label
+            MiniMusicPlayerBar(
+              title = activeSong.title,
+              artist = activeSong.artist,
+              isPlaying = musicState.isPlaying,
+              progress = if (musicState.durationMs > 0L) {
+                (musicState.positionMs.toFloat() / musicState.durationMs.toFloat()).coerceIn(0f, 1f)
+              } else {
+                0f
+              },
+              onOpenStudio = { navigateToTab(ROUTE_MUSIC) },
+              onTogglePlayPause = { viewModel.musicController.togglePlayPause() },
+              onNext = { viewModel.musicController.playNext() }
+            )
+          }
+
+          if (!useNavRail) {
+            NavigationBar(
+              containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+              windowInsets = WindowInsets.navigationBars
+            ) {
+              navTabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val label = stringResource(id = tab.labelRes)
+                NavigationBarItem(
+                  selected = selected,
+                  onClick = { navigateToTab(tab.route) },
+                  icon = {
+                    Icon(
+                      imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                      contentDescription = label
+                    )
+                  },
+                  label = { Text(label) },
+                  modifier = Modifier.testTag("nav_tab_${tab.route}"),
+                  colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = vpnColors.protectedGreen,
+                    selectedTextColor = vpnColors.protectedGreen,
+                    indicatorColor = vpnColors.protectedGreenContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                   )
-                },
-                label = { Text(label) },
-                modifier = Modifier.testTag("nav_tab_${tab.route}"),
-                colors = NavigationBarItemDefaults.colors(
-                  selectedIconColor = vpnColors.protectedGreen,
-                  selectedTextColor = vpnColors.protectedGreen,
-                  indicatorColor = vpnColors.protectedGreenContainer,
-                  unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                  unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-              )
+              }
             }
           }
         }
@@ -405,7 +475,27 @@ fun VpnWorkspaceContent(
                     startVpnFlow()
                   }
                 },
-                onShareDiagnosticReport = { shareReport() }
+                onShareDiagnosticReport = { shareReport() },
+                userEmail = userEmail,
+                isFirebaseGoogleSignedIn = isCloudEnabled,
+                onQuickSpecialtyMode = { mode ->
+                  viewModel.selectBestNodeForSpecialty(mode)
+                  if (connectionState == VpnConnectionState.DISCONNECTED) {
+                    startVpnFlow()
+                  }
+                },
+                musicState = musicState,
+                onOpenMusicStudio = { navigateToTab(ROUTE_MUSIC) },
+                onToggleMusicPlayPause = { viewModel.musicController.togglePlayPause() },
+                onNextMusicSong = { viewModel.musicController.playNext() },
+                autoPilotState = autoPilotState,
+                onToggleAutoPilot = viewModel::setAutoPilotEnabled,
+                onSelectAutoPilotProfile = viewModel::selectAutoPilotProfile,
+                onToggleAutoPilotWifiLock = viewModel::setAutoPilotWifiLock,
+                onToggleAutoPilotFastestNode = viewModel::setAutoPilotFastestNode,
+                onToggleAutoPilotDnsOpt = viewModel::setAutoPilotDnsOptimize,
+                onToggleAutoPilotHeal = viewModel::setAutoPilotHealTunnel,
+                onRunAutoPilotSweep = viewModel::runAutoPilotSweepNow
               )
             }
 
@@ -524,7 +614,11 @@ fun VpnWorkspaceContent(
                 onRunDohLookup = viewModel::runDohLookup,
                 httpHeaderReport = httpHeaderReport,
                 isAuditingHeaders = isAuditingHeaders,
-                onInspectHttpHeaders = viewModel::inspectHttpHeaders
+                onInspectHttpHeaders = viewModel::inspectHttpHeaders,
+                urlSafetyReport = urlSafetyReport,
+                onInspectUrlSafety = viewModel::inspectUrlSafety,
+                cryptoHashReport = cryptoHashReport,
+                onComputeSecurityHashes = viewModel::computeSecurityHashes
               )
             }
 
@@ -563,10 +657,17 @@ fun VpnWorkspaceContent(
                 networkAudit = networkAudit,
                 totalServerCount = servers.size,
                 customRelays = customRelays,
+                deviceInfo = currentDeviceInfo,
                 isAdminUnlocked = isAdminSessionUnlocked,
+                adminAuthError = adminAuthError,
+                adminAuditLog = adminAuditLog,
+                wireGuardConfigTemplate = wireGuardConfigTemplate,
+                onRegisterAdminOnThisDevice = viewModel::registerAdminOnThisDevice,
                 onVerifyPin = viewModel::verifyAdminPin,
                 onLockAdmin = viewModel::lockAdminSession,
-                onSetAdminPinLock = viewModel::setAdminPinLock,
+                onUpdateAdminPin = viewModel::updateAdminPin,
+                onSetAdminOnlyThisDevice = viewModel::setAdminOnlyThisDevice,
+                onRebindDevice = viewModel::rebindAdminToCurrentDevice,
                 onSetAdminNoticeBanner = viewModel::setAdminNoticeBanner,
                 onSetMaintenanceLockdown = viewModel::setMaintenanceLockdown,
                 onAddCustomRelay = { country, city, host, doubleHop ->
@@ -586,9 +687,138 @@ fun VpnWorkspaceContent(
                 onClearAllBypasses = viewModel::clearAllBypassedApps,
                 onClearDnsLogs = viewModel::clearDnsLogs,
                 onShareDiagnosticReport = { shareReport() },
-                onResetAllSettings = viewModel::resetAllSettingsToDefault
+                onResetAllSettings = viewModel::resetAllSettingsToDefault,
+                signedInEmail = userEmail,
+                isFirebaseGoogleSignedIn = isCloudEnabled,
+                isAdminEmailAuthorized = isAdminEmailAuthorized,
+                adminPolicyJsonBackup = adminPolicyJsonBackup,
+                onSwitchGoogleAccount = {
+                  if (connectionState == VpnConnectionState.CONNECTED ||
+                    connectionState == VpnConnectionState.CONNECTING
+                  ) {
+                    viewModel.disconnectVpn()
+                  }
+                  onSignOut()
+                }
               )
             }
+
+            composable(ROUTE_MUSIC) {
+              MusicPlayerScreen(
+                state = musicState,
+                onBack = {
+                  if (!navController.popBackStack()) {
+                    navigateToTab(ROUTE_SHIELD)
+                  }
+                },
+                onPlaySong = viewModel.musicController::playSong,
+                onTogglePlayPause = viewModel.musicController::togglePlayPause,
+                onNext = { viewModel.musicController.playNext() },
+                onPrevious = viewModel.musicController::playPrevious,
+                onSeekTo = viewModel.musicController::seekTo,
+                onToggleShuffle = viewModel.musicController::toggleShuffle,
+                onCycleRepeat = viewModel.musicController::cycleRepeatMode,
+                onVolumeChange = viewModel.musicController::setVolume,
+                onSelectEqualizer = viewModel.musicController::setEqualizerPreset,
+                onSelectSleepTimer = viewModel.musicController::setSleepTimer,
+                onSearchChange = viewModel.musicController::updateSearchQuery,
+                onSelectMoodFilter = viewModel.musicController::selectMoodFilter,
+                onToggleFavoritesOnly = viewModel.musicController::toggleFavoritesOnly,
+                onToggleFavorite = viewModel.musicController::toggleFavorite,
+                onAddDeviceSongUri = viewModel.musicController::addDeviceSongFromUri,
+                onAddStreamSong = viewModel.musicController::addStreamSong,
+                onComposeCustomSong = viewModel.musicController::composeCustomSynthSong,
+                onRemoveSong = viewModel.musicController::removeCustomSong,
+                onSelectPlaybackSpeed = viewModel.musicController::setPlaybackSpeed,
+                onMixRandomSong = viewModel.musicController::playRandomSong
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MiniMusicPlayerBar(
+  title: String,
+  artist: String,
+  isPlaying: Boolean,
+  progress: Float,
+  onOpenStudio: () -> Unit,
+  onTogglePlayPause: () -> Unit,
+  onNext: () -> Unit
+) {
+  val vpnColors = LocalVpnColors.current
+  Surface(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onOpenStudio)
+      .testTag("mini_music_player_bar"),
+    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+    border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.45f))
+  ) {
+    Column {
+      LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier.fillMaxWidth(),
+        color = vpnColors.protectedGreen,
+        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+      )
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f)
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = "Now playing",
+            tint = vpnColors.accentMagenta,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(10.dp))
+          Column {
+            Text(
+              text = title,
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onBackground,
+              maxLines = 1
+            )
+            Text(
+              text = artist,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1
+            )
+          }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          IconButton(
+            onClick = onTogglePlayPause,
+            modifier = Modifier.testTag("mini_player_play_pause_btn")
+          ) {
+            Icon(
+              imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+              contentDescription = if (isPlaying) "Pause music" else "Play music",
+              tint = vpnColors.protectedGreen
+            )
+          }
+          IconButton(
+            onClick = onNext,
+            modifier = Modifier.testTag("mini_player_next_btn")
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.SkipNext,
+              contentDescription = "Next track",
+              tint = vpnColors.telemetryCyan
+            )
           }
         }
       }

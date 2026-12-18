@@ -81,6 +81,7 @@ import com.example.R
 import com.example.firebase.CloudSecurityAudit
 import com.example.firebase.CloudSpeedBenchmark
 import com.example.firebase.UiState
+import com.example.model.CryptoHashReport
 import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.DnsResolverOption
@@ -96,8 +97,10 @@ import com.example.model.SpeedBenchmarkResult
 import com.example.model.SubnetAnalysisReport
 import com.example.model.SubscriptionTier
 import com.example.model.TlsCertReport
+import com.example.model.UrlSafetyReport
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
+import com.example.ui.components.AdvancedCyberToolkitCard
 import com.example.ui.components.CyberToolkitSection
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGradientButton
@@ -176,7 +179,11 @@ fun SecurityCenterScreen(
   onRunDohLookup: (String, String) -> Unit = { _, _ -> },
   httpHeaderReport: HttpSecurityHeaderReport? = null,
   isAuditingHeaders: Boolean = false,
-  onInspectHttpHeaders: (String) -> Unit = {}
+  onInspectHttpHeaders: (String) -> Unit = {},
+  urlSafetyReport: UrlSafetyReport? = null,
+  onInspectUrlSafety: (String) -> Unit = {},
+  cryptoHashReport: CryptoHashReport? = null,
+  onComputeSecurityHashes: (String) -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
   var customDomainInput by remember { mutableStateOf("") }
@@ -1184,8 +1191,17 @@ fun SecurityCenterScreen(
           onRunDohLookup = onRunDohLookup,
           httpHeaderReport = httpHeaderReport,
           isAuditingHeaders = isAuditingHeaders,
-          onInspectHttpHeaders = onInspectHttpHeaders
+          onInspectHttpHeaders = onInspectHttpHeaders,
+          urlSafetyReport = urlSafetyReport,
+          onInspectUrlSafety = onInspectUrlSafety,
+          cryptoHashReport = cryptoHashReport,
+          onComputeSecurityHashes = onComputeSecurityHashes
         )
+      }
+
+      // Extended Security Engineering Toolkit (Tools 11-16)
+      item {
+        AdvancedCyberToolkitCard()
       }
 
       if (isCloudEnabled) {

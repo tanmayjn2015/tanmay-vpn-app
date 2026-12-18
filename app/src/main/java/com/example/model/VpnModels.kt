@@ -265,8 +265,14 @@ data class VpnSettingsState(
   val subscriptionTier: SubscriptionTier = SubscriptionTier.ULTRA,
   val billingCycle: BillingCycle = BillingCycle.MONTHLY,
   val adminNoticeBanner: String = "",
-  val adminPinEnabled: Boolean = false,
-  val adminPinCode: String = "0000",
+  val adminPinEnabled: Boolean = true,
+  val adminRegistered: Boolean = false,
+  val adminPinHash: String = "",
+  val adminPinSalt: String = "",
+  val boundAdminDeviceHash: String = "",
+  val boundAdminDeviceLabel: String = "",
+  val boundAdminShortSig: String = "",
+  val adminOnlyThisDevice: Boolean = true,
   val maintenanceLockdown: Boolean = false
 )
 
@@ -438,3 +444,30 @@ data class HttpSecurityHeaderReport(
   val checkedAtMs: Long
 )
 
+data class AdminAuditEvent(
+  val id: Long,
+  val timestampMs: Long,
+  val title: String,
+  val detail: String,
+  val isAlert: Boolean = false
+)
+
+data class UrlSafetyReport(
+  val inputUrl: String,
+  val normalizedHost: String,
+  val scheme: String,
+  val riskScore: Int,
+  val verdictLabel: String,
+  val isSafe: Boolean,
+  val dnsAction: DnsAction,
+  val flags: List<String>,
+  val checkedAtMs: Long
+)
+
+data class CryptoHashReport(
+  val inputLength: Int,
+  val sha256Hex: String,
+  val sha512Hex: String,
+  val md5Hex: String,
+  val generatedAtMs: Long
+)
