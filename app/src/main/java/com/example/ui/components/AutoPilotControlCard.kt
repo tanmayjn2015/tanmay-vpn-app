@@ -50,10 +50,6 @@ fun AutoPilotControlCard(
   state: AutoPilotUiState,
   onToggleEnabled: (Boolean) -> Unit,
   onSelectProfile: (AutoPilotProfile) -> Unit,
-  onToggleWifiLock: (Boolean) -> Unit,
-  onToggleFastestNode: (Boolean) -> Unit,
-  onToggleDnsOptimize: (Boolean) -> Unit,
-  onToggleAutoHeal: (Boolean) -> Unit,
   onRunAutoSweepNow: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -140,7 +136,73 @@ fun AutoPilotControlCard(
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
 
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(12.dp))
+
+      NeonGradientButton(
+        onClick = onRunAutoSweepNow,
+        enabled = !state.isSweeping,
+        gradientColors = listOf(vpnColors.protectedGreen, vpnColors.telemetryCyan),
+        glowColor = vpnColors.protectedGreen,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("autopilot_run_now_button")
+      ) {
+        if (state.isSweeping) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            strokeWidth = 2.dp,
+            color = MaterialTheme.colorScheme.onBackground
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Optimizing Tunnel...", fontWeight = FontWeight.Bold)
+        } else {
+          Icon(
+            imageVector = Icons.Rounded.Refresh,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "Run Smart Auto-Optimize Now (${state.totalAutomatedActions} runs)",
+            fontWeight = FontWeight.Bold
+          )
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AutoPilotRulesAndLogCard(
+  state: AutoPilotUiState,
+  onToggleWifiLock: (Boolean) -> Unit,
+  onToggleFastestNode: (Boolean) -> Unit,
+  onToggleDnsOptimize: (Boolean) -> Unit,
+  onToggleAutoHeal: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  onSelectLatencyThreshold: (Int) -> Unit = {}
+) {
+  val vpnColors = LocalVpnColors.current
+  val settings = state.settings
+
+  NeonGlassCard(
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("autopilot_rules_card"),
+    shape = MaterialTheme.shapes.large,
+    glowAccent = vpnColors.telemetryCyan,
+    secondaryAccent = vpnColors.protectedGreen
+  ) {
+    Column(modifier = Modifier.padding(16.dp)) {
+      Text(
+        text = "Automation Rules & Telemetry",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onBackground
+      )
+      Spacer(modifier = Modifier.height(8.dp))
 
       AutoRuleSwitchRow(
         icon = Icons.Rounded.WifiLock,
@@ -179,42 +241,34 @@ fun AutoPilotControlCard(
         onCheckedChange = onToggleAutoHeal
       )
 
-      Spacer(modifier = Modifier.height(12.dp))
-
-      NeonGradientButton(
-        onClick = onRunAutoSweepNow,
-        enabled = !state.isSweeping,
-        gradientColors = listOf(vpnColors.protectedGreen, vpnColors.telemetryCyan),
-        glowColor = vpnColors.protectedGreen,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("autopilot_run_now_button")
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = "Failover Latency Threshold",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
       ) {
-        if (state.isSweeping) {
-          CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.onBackground
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text("Optimizing Tunnel...", fontWeight = FontWeight.Bold)
-        } else {
-          Icon(
-            imageVector = Icons.Rounded.Refresh,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp)
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(
-            text = "Run Smart Auto-Optimize Now (${state.totalAutomatedActions} runs)",
-            fontWeight = FontWeight.Bold
+        listOf(80, 140, 180, 250).forEach { threshold ->
+          FilterChip(
+            selected = settings.latencyThresholdMs == threshold,
+            onClick = { onSelectLatencyThreshold(threshold) },
+            enabled = settings.enabled,
+            modifier = Modifier.testTag("autopilot_threshold_$threshold"),
+            label = { Text("${threshold}ms") },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = vpnColors.telemetryCyanContainer,
+              selectedLabelColor = vpnColors.telemetryCyan
+            )
           )
         }
       }
 
       AnimatedVisibility(visible = state.recentEvents.isNotEmpty()) {
-        Column(modifier = Modifier.padding(top = 12.dp)) {
+        Column(modifier = Modifier.padding(top = 10.dp)) {
           HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
           Spacer(modifier = Modifier.height(8.dp))
           Text(

@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.example.auth.DeviceAdminSecurity
 import com.example.automation.AutoPilotProfile
@@ -199,13 +202,21 @@ class AutoPilotAndAuthTest {
 
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("shield_dashboard_list")
-      .performScrollToNode(hasTestTag("autopilot_control_card"))
-    composeTestRule.onNodeWithTag("autopilot_control_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("autopilot_profile_gaming_turbo").performClick()
-    composeTestRule.waitForIdle()
+      .performScrollToNode(hasAnyDescendant(hasTestTag("autopilot_run_now_button")))
+    composeTestRule.onNodeWithTag("shield_dashboard_list")
+      .performTouchInput { swipeUp(startY = centerY, endY = top + (height * 0.15f)) }
+    composeTestRule.onNodeWithTag("autopilot_profile_gaming_turbo")
+      .assertIsDisplayed()
+      .performClick()
+    composeTestRule.waitUntil(timeoutMillis = 8_000L) {
+      viewModel.autoPilotState.value.settings.profile == AutoPilotProfile.GAMING_TURBO &&
+        !viewModel.autoPilotState.value.isSweeping
+    }
 
-    composeTestRule.onNodeWithTag("autopilot_run_now_button").performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+    composeTestRule.onNodeWithTag("autopilot_run_now_button")
+      .assertIsDisplayed()
+      .performClick()
+    composeTestRule.waitUntil(timeoutMillis = 8_000L) {
       viewModel.autoPilotState.value.totalAutomatedActions >= 1 &&
         viewModel.autoPilotState.value.recentEvents.isNotEmpty()
     }

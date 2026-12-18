@@ -100,7 +100,12 @@ import com.example.model.TlsCertReport
 import com.example.model.UrlSafetyReport
 import com.example.model.VpnProtocol
 import com.example.model.VpnSettingsState
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.example.data.CyberForensicsTools
 import com.example.ui.components.AdvancedCyberToolkitCard
+import com.example.ui.components.CyberForensicsCard
 import com.example.ui.components.CyberToolkitSection
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGradientButton
@@ -186,10 +191,12 @@ fun SecurityCenterScreen(
   onComputeSecurityHashes: (String) -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
+  val clipboardManager = LocalClipboardManager.current
   var customDomainInput by remember { mutableStateOf("") }
   var domainInspectorInput by remember { mutableStateOf("") }
   var showBlockedLogsOnly by remember { mutableStateOf(false) }
   var dnsLogSearchQuery by remember { mutableStateOf("") }
+  var csvExportedNotice by remember { mutableStateOf(false) }
 
   val displayedLogs = remember(dnsLogs, showBlockedLogsOnly, dnsLogSearchQuery) {
     val cleanQuery = dnsLogSearchQuery.trim().lowercase()
@@ -1204,6 +1211,11 @@ fun SecurityCenterScreen(
         AdvancedCyberToolkitCard()
       }
 
+      // Forensics, 2FA TOTP, CSP & X.509 Inspector (Tools 17-19)
+      item {
+        CyberForensicsCard()
+      }
+
       if (isCloudEnabled) {
         // Cloud Security Audit History (Firestore)
         item {
@@ -1357,6 +1369,22 @@ fun SecurityCenterScreen(
                 modifier = Modifier.testTag("blocked_logs_only_chip"),
                 label = { Text("Blocked Only") }
               )
+              if (dnsLogs.isNotEmpty()) {
+                IconButton(
+                  onClick = {
+                    val csv = CyberForensicsTools.exportDnsLogsToCsv(dnsLogs)
+                    clipboardManager.setText(AnnotatedString(csv))
+                    csvExportedNotice = true
+                  },
+                  modifier = Modifier.testTag("export_dns_csv_button")
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = "Export DNS logs as CSV",
+                    tint = vpnColors.telemetryCyan
+                  )
+                }
+              }
               IconButton(
                 onClick = onClearLogs,
                 modifier = Modifier.testTag("clear_logs_button")
@@ -1368,6 +1396,15 @@ fun SecurityCenterScreen(
                 )
               }
             }
+          }
+
+          if (csvExportedNotice) {
+            Text(
+              text = "Copied ${dnsLogs.size} DNS log row(s) as CSV to clipboard.",
+              style = MaterialTheme.typography.labelSmall,
+              color = vpnColors.protectedGreen,
+              modifier = Modifier.testTag("dns_csv_exported_label")
+            )
           }
 
           if (dnsLogs.isNotEmpty()) {

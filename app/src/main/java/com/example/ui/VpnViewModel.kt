@@ -194,10 +194,15 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   val uiNotice: StateFlow<String?> = _uiNotice
 
   private val _autoPilotRuntime = MutableStateFlow(AutoPilotUiState())
+  private val _autoPilotOverride = MutableStateFlow<AutoPilotSettings?>(null)
   private var nextAutoPilotEventId = 1L
 
-  val autoPilotSettings: StateFlow<AutoPilotSettings> = prefsRepo.autoPilotFlow
-    .stateIn(viewModelScope, SharingStarted.Eagerly, AutoPilotSettings())
+  val autoPilotSettings: StateFlow<AutoPilotSettings> = combine(
+    prefsRepo.autoPilotFlow,
+    _autoPilotOverride
+  ) { persisted, override ->
+    override ?: persisted
+  }.stateIn(viewModelScope, SharingStarted.Eagerly, AutoPilotSettings())
 
   val musicController = MusicPlayerController(
     context = appContext,
@@ -643,12 +648,12 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun pingAllServers() {
     if (_isPingingServers.value) return
-    viewModelScope.launch(safeCoroutineHandler) {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       _isPingingServers.value = true
       try {
         val currentList = _servers.value
         val updated = currentList.map { node ->
-          async {
+          async(Dispatchers.IO) {
             val latency = VpnServerCatalog.measureTcpLatencyMs(node.hostAddress, node.pingPort)
             node.copy(latencyMs = latency)
           }
@@ -1478,6 +1483,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     if (!requireAdminAuthorized("perform factory reset")) return
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.resetAllToDefaults()
+      _autoPilotOverride.value = null
       _activePreset.value = SecurityPreset.BALANCED
       _isAdminSessionUnlocked.value = false
       _adminAuthError.value = null
@@ -1488,6 +1494,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setAutoPilotEnabled(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(enabled = enabled)
+    _autoPilotOverride.value = updated
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
       recordAutoPilotEvent(
@@ -1508,6 +1515,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun selectAutoPilotProfile(profile: AutoPilotProfile) {
     val updated = VpnAutoPilotEngine.settingsForProfile(profile)
+    _autoPilotOverride.value = updated
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
       recordAutoPilotEvent(
@@ -1522,6 +1530,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setAutoPilotWifiLock(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(autoProtectUntrustedWifi = enabled)
+    _autoPilotOverride.value = updated
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
     }
@@ -1529,6 +1538,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setAutoPilotFastestNode(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(autoSwitchFastestNode = enabled)
+    _autoPilotOverride.value = updated
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
     }
@@ -1536,6 +1546,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setAutoPilotDnsOptimize(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(autoOptimizeDns = enabled)
+    _autoPilotOverride.value = updated
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
     }
@@ -1543,8 +1554,19 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setAutoPilotHealTunnel(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(autoHealOnNetworkDrop = enabled)
+    _autoPilotOverride.value = updated
     viewModelScope.launch(safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
+    }
+  }
+
+  fun setAutoPilotLatencyThreshold(thresholdMs: Int) {
+    val clamped = thresholdMs.coerceIn(60, 400)
+    val updated = autoPilotSettings.value.copy(latencyThresholdMs = clamped)
+    _autoPilotOverride.value = updated
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.saveAutoPilotSettings(updated)
+      _uiNotice.value = "Failover latency threshold set to ${clamped}ms"
     }
   }
 

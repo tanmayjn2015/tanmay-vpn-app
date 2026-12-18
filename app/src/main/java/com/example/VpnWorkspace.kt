@@ -495,7 +495,8 @@ fun VpnWorkspaceContent(
                 onToggleAutoPilotFastestNode = viewModel::setAutoPilotFastestNode,
                 onToggleAutoPilotDnsOpt = viewModel::setAutoPilotDnsOptimize,
                 onToggleAutoPilotHeal = viewModel::setAutoPilotHealTunnel,
-                onRunAutoPilotSweep = viewModel::runAutoPilotSweepNow
+                onRunAutoPilotSweep = viewModel::runAutoPilotSweepNow,
+                onSelectAutoPilotThreshold = viewModel::setAutoPilotLatencyThreshold
               )
             }
 

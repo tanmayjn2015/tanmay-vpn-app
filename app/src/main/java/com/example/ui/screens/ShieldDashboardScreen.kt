@@ -96,6 +96,7 @@ import com.example.model.VpnTelemetry
 import com.example.music.MusicPlayerUiState
 import com.example.vpn.ThreatBlocklist
 import com.example.ui.components.AutoPilotControlCard
+import com.example.ui.components.AutoPilotRulesAndLogCard
 import com.example.ui.components.BandwidthSparklineChart
 import com.example.ui.components.CyberPowerOrb
 import com.example.ui.components.CyberRouteMapCanvas
@@ -156,7 +157,8 @@ fun ShieldDashboardScreen(
   onToggleAutoPilotFastestNode: (Boolean) -> Unit = {},
   onToggleAutoPilotDnsOpt: (Boolean) -> Unit = {},
   onToggleAutoPilotHeal: (Boolean) -> Unit = {},
-  onRunAutoPilotSweep: () -> Unit = {}
+  onRunAutoPilotSweep: () -> Unit = {},
+  onSelectAutoPilotThreshold: (Int) -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
   var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -741,17 +743,25 @@ fun ShieldDashboardScreen(
         }
       }
 
-      // Autonomous Automatic System (Auto-Pilot) Card
+      // Autonomous Automatic System (Auto-Pilot) Primary Controls
       item {
         AutoPilotControlCard(
           state = autoPilotState,
           onToggleEnabled = onToggleAutoPilot,
           onSelectProfile = onSelectAutoPilotProfile,
+          onRunAutoSweepNow = onRunAutoPilotSweep
+        )
+      }
+
+      // Autonomous Automation Rules & Live Activity Card
+      item {
+        AutoPilotRulesAndLogCard(
+          state = autoPilotState,
           onToggleWifiLock = onToggleAutoPilotWifiLock,
           onToggleFastestNode = onToggleAutoPilotFastestNode,
           onToggleDnsOptimize = onToggleAutoPilotDnsOpt,
           onToggleAutoHeal = onToggleAutoPilotHeal,
-          onRunAutoSweepNow = onRunAutoPilotSweep
+          onSelectLatencyThreshold = onSelectAutoPilotThreshold
         )
       }
 
