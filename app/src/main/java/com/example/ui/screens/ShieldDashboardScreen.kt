@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GppBad
@@ -197,6 +198,72 @@ fun ShieldDashboardScreen(
         }
       }
 
+      if (settings.adminNoticeBanner.isNotBlank()) {
+        item {
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("admin_broadcast_banner"),
+            shape = MaterialTheme.shapes.medium,
+            color = vpnColors.protectedGreenContainer.copy(alpha = 0.75f),
+            border = BorderStroke(1.dp, vpnColors.protectedGreen.copy(alpha = 0.6f))
+          ) {
+            Row(
+              modifier = Modifier.padding(12.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Campaign,
+                contentDescription = "Admin broadcast notice",
+                tint = vpnColors.protectedGreen,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = settings.adminNoticeBanner,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+            }
+          }
+        }
+      }
+
+      if (settings.maintenanceLockdown) {
+        item {
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("maintenance_lockdown_banner"),
+            shape = MaterialTheme.shapes.medium,
+            color = vpnColors.warningAmberContainer.copy(alpha = 0.85f),
+            border = BorderStroke(1.dp, vpnColors.warningAmber.copy(alpha = 0.65f))
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenPlans)
+                .padding(12.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = "Maintenance lockdown notice",
+                tint = vpnColors.warningAmber,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = "Maintenance Lockdown is enabled by Admin. Tap to manage in Admin Console.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+            }
+          }
+        }
+      }
+
       // Hero Tactical Orb & Neon Brand Card
       item {
         NeonGlassCard(
@@ -278,8 +345,8 @@ fun ShieldDashboardScreen(
                       Spacer(modifier = Modifier.width(8.dp))
                       Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = vpnColors.telemetryCyanContainer,
-                        border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.55f)),
+                        color = vpnColors.protectedGreenContainer,
+                        border = BorderStroke(1.dp, vpnColors.protectedGreen.copy(alpha = 0.55f)),
                         modifier = Modifier
                           .minimumInteractiveComponentSize()
                           .clip(RoundedCornerShape(6.dp))
@@ -287,9 +354,9 @@ fun ShieldDashboardScreen(
                           .testTag("dashboard_plan_badge")
                       ) {
                         Text(
-                          text = settings.subscriptionTier.badgeLabel,
+                          text = "ALL FREE",
                           style = MaterialTheme.typography.labelSmall,
-                          color = vpnColors.telemetryCyan,
+                          color = vpnColors.protectedGreen,
                           modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                       }

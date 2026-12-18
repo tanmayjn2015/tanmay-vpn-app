@@ -15,7 +15,10 @@ object ThreatBlocklist {
     "crypto-webminer.com",
     "moneroocean.stream",
     "miner.pr0gramm.com",
-    "hashunited.com"
+    "hashunited.com",
+    "minexmr.com",
+    "nanopool.org",
+    "supportxmr.com"
   )
 
   private val malwareDomains = setOf(
@@ -25,7 +28,11 @@ object ThreatBlocklist {
     "badssl-revoked.com",
     "spyware-beacon.example",
     "c2-telemetry.invalid",
-    "ransom-drop.example"
+    "ransom-drop.example",
+    "trojan-loader.invalid",
+    "payload-dropper.example",
+    "stalker-sync.invalid",
+    "exfil-gate.example"
   )
 
   private val phishingDomains = setOf(
@@ -35,7 +42,10 @@ object ThreatBlocklist {
     "bank-kyc-urgent-update.example",
     "icloud-unlock-support.example",
     "metamask-airdrop-claim.example",
-    "wallet-sync-restore.example"
+    "wallet-sync-restore.example",
+    "office365-auth-reset.example",
+    "google-drive-share-login.example",
+    "upi-refund-claim.example"
   )
 
   private val socialTrackerDomains = setOf(
@@ -52,7 +62,9 @@ object ThreatBlocklist {
     "analytics.twitter.com",
     "t.co",
     "px.ads.linkedin.com",
-    "ct.pinterest.com"
+    "ct.pinterest.com",
+    "events.redditmedia.com",
+    "alb.reddit.com"
   )
 
   private val familyRestrictedDomains = setOf(
@@ -63,7 +75,8 @@ object ThreatBlocklist {
     "redtube.com",
     "bet365.com",
     "draftkings.com",
-    "1xbet.com"
+    "1xbet.com",
+    "stake.com"
   )
 
   private val trackerAndAdDomains = setOf(
@@ -102,7 +115,12 @@ object ThreatBlocklist {
     "adsymptotic.com",
     "advertising.com",
     "zedo.com",
-    "adcolony.com"
+    "adcolony.com",
+    "amplitude.com",
+    "heap.io",
+    "fullstory.com",
+    "braze.com",
+    "onesignal.com"
   )
 
   private val suspiciousKeywords = listOf(
@@ -113,7 +131,9 @@ object ThreatBlocklist {
     "spyware",
     "ransomware",
     "stealer",
-    "botnet"
+    "botnet",
+    "infostealer",
+    "exfil"
   )
 
   private val cryptoKeywords = listOf(
@@ -121,7 +141,8 @@ object ThreatBlocklist {
     "coinhive",
     "webminer",
     "xmrig",
-    "stratum"
+    "stratum",
+    "moneroocean"
   )
 
   val telemetryStarterPack: List<String> = listOf(
@@ -129,14 +150,32 @@ object ThreatBlocklist {
     "app-measurement.com",
     "scorecardresearch.com",
     "appsflyer.com",
-    "adjust.com"
+    "adjust.com",
+    "amplitude.com"
   )
 
   val webminerStarterPack: List<String> = listOf(
     "coinhive.com",
     "cryptoloot.pro",
     "webminepool.com",
-    "moneroocean.stream"
+    "moneroocean.stream",
+    "minexmr.com"
+  )
+
+  val malwareStarterPack: List<String> = listOf(
+    "eicar.org",
+    "malware.testing.google.test",
+    "testsafebrowsing.appspot.com",
+    "badssl-revoked.com",
+    "spyware-beacon.example"
+  )
+
+  val socialStarterPack: List<String> = listOf(
+    "pixel.facebook.com",
+    "analytics.tiktok.com",
+    "tr.snapchat.com",
+    "px.ads.linkedin.com",
+    "events.redditmedia.com"
   )
 
   fun totalBuiltInRuleCount(): Int =

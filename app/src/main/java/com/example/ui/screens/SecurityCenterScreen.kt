@@ -84,12 +84,16 @@ import com.example.firebase.UiState
 import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.DnsResolverOption
+import com.example.model.DohLookupReport
 import com.example.model.DomainCheckResult
 import com.example.model.HostStabilityReport
+import com.example.model.HttpSecurityHeaderReport
 import com.example.model.LanGatewayInfo
 import com.example.model.NetworkSecurityAudit
+import com.example.model.PassphraseAuditReport
 import com.example.model.PortScanReport
 import com.example.model.SpeedBenchmarkResult
+import com.example.model.SubnetAnalysisReport
 import com.example.model.SubscriptionTier
 import com.example.model.TlsCertReport
 import com.example.model.VpnProtocol
@@ -162,7 +166,17 @@ fun SecurityCenterScreen(
   onRunHostStabilityProbe: (String) -> Unit = {},
   onGeneratePassphrase: (Int, Boolean) -> Unit = { _, _ -> },
   onAddStarterBlocklistPack: (List<String>, String) -> Unit = { _, _ -> },
-  isCloudEnabled: Boolean = true
+  isCloudEnabled: Boolean = true,
+  passphraseAudit: PassphraseAuditReport? = null,
+  onAuditCustomPassphrase: (String) -> Unit = {},
+  subnetReport: SubnetAnalysisReport? = null,
+  onAnalyzeSubnet: (String) -> Unit = {},
+  dohLookupReport: DohLookupReport? = null,
+  isLookingUpDoh: Boolean = false,
+  onRunDohLookup: (String, String) -> Unit = { _, _ -> },
+  httpHeaderReport: HttpSecurityHeaderReport? = null,
+  isAuditingHeaders: Boolean = false,
+  onInspectHttpHeaders: (String) -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
   var customDomainInput by remember { mutableStateOf("") }
@@ -803,7 +817,6 @@ fun SecurityCenterScreen(
 
             VpnProtocol.entries.forEach { proto ->
               val selected = settings.protocol == proto
-              val locked = !settings.subscriptionTier.includes(proto.requiredTier)
               Surface(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -838,20 +851,12 @@ fun SecurityCenterScreen(
                       )
                       Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = if (proto.requiredTier == SubscriptionTier.FREE) {
-                          vpnColors.protectedGreen.copy(alpha = 0.16f)
-                        } else {
-                          vpnColors.warningAmber.copy(alpha = 0.16f)
-                        }
+                        color = vpnColors.protectedGreen.copy(alpha = 0.16f)
                       ) {
                         Text(
-                          text = if (locked) "PRO LOCKED" else proto.requiredTier.badgeLabel,
+                          text = "FREE",
                           style = MaterialTheme.typography.labelSmall,
-                          color = if (proto.requiredTier == SubscriptionTier.FREE) {
-                            vpnColors.protectedGreen
-                          } else {
-                            vpnColors.warningAmber
-                          },
+                          color = vpnColors.protectedGreen,
                           modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                       }
@@ -1077,6 +1082,28 @@ fun SecurityCenterScreen(
               ) {
                 Text("+ Webminer Pack")
               }
+              OutlinedButton(
+                onClick = {
+                  onAddStarterBlocklistPack(
+                    ThreatBlocklist.malwareStarterPack,
+                    "Malware & C2 Starter Pack"
+                  )
+                },
+                modifier = Modifier.testTag("add_malware_pack_btn")
+              ) {
+                Text("+ Malware Pack")
+              }
+              OutlinedButton(
+                onClick = {
+                  onAddStarterBlocklistPack(
+                    ThreatBlocklist.socialStarterPack,
+                    "Social Pixel Starter Pack"
+                  )
+                },
+                modifier = Modifier.testTag("add_social_pack_btn")
+              ) {
+                Text("+ Social Pack")
+              }
             }
 
             if (settings.customBlockedDomains.isNotEmpty()) {
@@ -1132,7 +1159,7 @@ fun SecurityCenterScreen(
         }
       }
 
-      // Cyber Security Toolkit (LAN Route, TLS Cert, Port Scanner, Ping Jitter, Crypto Keys)
+      // Cyber Security Toolkit
       item {
         CyberToolkitSection(
           lanGatewayInfo = lanGatewayInfo,
@@ -1147,7 +1174,17 @@ fun SecurityCenterScreen(
           onScanHostPorts = onScanHostPorts,
           onInspectTlsCertificate = onInspectTlsCertificate,
           onRunHostStabilityProbe = onRunHostStabilityProbe,
-          onGeneratePassphrase = onGeneratePassphrase
+          onGeneratePassphrase = onGeneratePassphrase,
+          passphraseAudit = passphraseAudit,
+          onAuditCustomPassphrase = onAuditCustomPassphrase,
+          subnetReport = subnetReport,
+          onAnalyzeSubnet = onAnalyzeSubnet,
+          dohLookupReport = dohLookupReport,
+          isLookingUpDoh = isLookingUpDoh,
+          onRunDohLookup = onRunDohLookup,
+          httpHeaderReport = httpHeaderReport,
+          isAuditingHeaders = isAuditingHeaders,
+          onInspectHttpHeaders = onInspectHttpHeaders
         )
       }
 

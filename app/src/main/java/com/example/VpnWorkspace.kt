@@ -19,16 +19,16 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -41,7 +41,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +53,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,7 +70,7 @@ import com.example.model.SpeedBenchmarkResult
 import com.example.model.VpnConnectionState
 import com.example.model.VpnProtocol
 import com.example.ui.VpnViewModel
-import com.example.ui.screens.PlansScreen
+import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.SecurityCenterScreen
 import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.ShieldDashboardScreen
@@ -83,7 +81,7 @@ const val ROUTE_SHIELD = "shield"
 const val ROUTE_SERVERS = "servers"
 const val ROUTE_SECURITY = "security"
 const val ROUTE_APPS = "apps"
-const val ROUTE_PLANS = "plans"
+const val ROUTE_ADMIN = "admin"
 
 data class NavTab(
   val route: String,
@@ -98,10 +96,10 @@ private val navTabs = listOf(
   NavTab(ROUTE_SECURITY, R.string.nav_security, Icons.Rounded.Security, Icons.Outlined.Security),
   NavTab(ROUTE_APPS, R.string.nav_apps, Icons.Rounded.Apps, Icons.Outlined.Apps),
   NavTab(
-    ROUTE_PLANS,
-    R.string.nav_plans,
-    Icons.Rounded.WorkspacePremium,
-    Icons.Outlined.WorkspacePremium
+    ROUTE_ADMIN,
+    R.string.nav_admin,
+    Icons.Rounded.AdminPanelSettings,
+    Icons.Outlined.AdminPanelSettings
   )
 )
 
@@ -161,6 +159,12 @@ fun VpnWorkspaceContent(
   val isProbingStability by viewModel.isProbingStability.collectAsStateWithLifecycle()
   val lanGatewayInfo by viewModel.lanGatewayInfo.collectAsStateWithLifecycle()
   val generatedPassphrase by viewModel.generatedPassphrase.collectAsStateWithLifecycle()
+  val passphraseAudit by viewModel.passphraseAudit.collectAsStateWithLifecycle()
+  val subnetReport by viewModel.subnetReport.collectAsStateWithLifecycle()
+  val dohLookupReport by viewModel.dohLookupReport.collectAsStateWithLifecycle()
+  val isLookingUpDoh by viewModel.isLookingUpDoh.collectAsStateWithLifecycle()
+  val httpHeaderReport by viewModel.httpHeaderReport.collectAsStateWithLifecycle()
+  val isAuditingHeaders by viewModel.isAuditingHeaders.collectAsStateWithLifecycle()
   val activePreset by viewModel.activePreset.collectAsStateWithLifecycle()
   val dnsLogs by viewModel.dnsLogs.collectAsStateWithLifecycle()
   val lastError by viewModel.lastError.collectAsStateWithLifecycle()
@@ -169,11 +173,10 @@ fun VpnWorkspaceContent(
   val diagnosticResult by viewModel.diagnosticResult.collectAsStateWithLifecycle()
   val isRunningDiagnostic by viewModel.isRunningDiagnostic.collectAsStateWithLifecycle()
   val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
-  val billingState by viewModel.billingState.collectAsStateWithLifecycle()
   val dnsLatencies by viewModel.dnsLatencies.collectAsStateWithLifecycle()
   val isProbingDns by viewModel.isProbingDns.collectAsStateWithLifecycle()
-
-  val activity = context.findActivity()
+  val customRelays by viewModel.customRelays.collectAsStateWithLifecycle()
+  val isAdminSessionUnlocked by viewModel.isAdminSessionUnlocked.collectAsStateWithLifecycle()
 
   val vpnPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.StartActivityForResult()
@@ -238,14 +241,6 @@ fun VpnWorkspaceContent(
     }
   }
 
-  fun openPlaySubscriptions() {
-    try {
-      val uri = "https://play.google.com/store/account/subscriptions?package=${context.packageName}".toUri()
-      context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-    } catch (_: Exception) {
-    }
-  }
-
   fun shareReport() {
     val report = viewModel.buildShareableSecurityReport()
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -261,17 +256,10 @@ fun VpnWorkspaceContent(
 
   LaunchedEffect(uiNotice) {
     val msg = uiNotice ?: return@LaunchedEffect
-    val needsUpgrade = msg.contains("requires", ignoreCase = true) ||
-      msg.contains("Upgrade", ignoreCase = true) ||
-      msg.contains("unlocked", ignoreCase = true)
-    val result = snackbarHostState.showSnackbar(
+    snackbarHostState.showSnackbar(
       message = msg,
-      actionLabel = if (needsUpgrade) "Plans" else null,
       duration = SnackbarDuration.Short
     )
-    if (result == SnackbarResult.ActionPerformed) {
-      navigateToTab(ROUTE_PLANS)
-    }
     viewModel.clearUiNotice()
   }
 
@@ -387,13 +375,9 @@ fun VpnWorkspaceContent(
                   }
                 },
                 onSelectFavoriteServer = { node ->
-                  val allowed = viewModel.selectServer(node, autoReconnect = true)
-                  if (allowed) {
-                    if (connectionState == VpnConnectionState.DISCONNECTED) {
-                      startVpnFlow()
-                    }
-                  } else {
-                    navigateToTab(ROUTE_PLANS)
+                  viewModel.selectServer(node, autoReconnect = true)
+                  if (connectionState == VpnConnectionState.DISCONNECTED) {
+                    startVpnFlow()
                   }
                 },
                 onApplyPreset = viewModel::applySecurityPreset,
@@ -403,16 +387,14 @@ fun VpnWorkspaceContent(
                 onToggleDohDns = viewModel::setDohEncryptedDns,
                 onToggleCryptoGuard = viewModel::setCryptoMinerGuard,
                 onToggleKillSwitch = { enabled ->
-                  if (!viewModel.setKillSwitch(enabled)) {
-                    navigateToTab(ROUTE_PLANS)
-                  }
+                  viewModel.setKillSwitch(enabled)
                 },
                 onCycleTheme = {
                   val themes = AppDesignTheme.entries
                   val nextIdx = (themes.indexOf(settings.designTheme) + 1) % themes.size
                   viewModel.setDesignTheme(themes[nextIdx])
                 },
-                onOpenPlans = { navigateToTab(ROUTE_PLANS) },
+                onOpenPlans = { navigateToTab(ROUTE_ADMIN) },
                 onRepairWifi = viewModel::repairWifiTunnel,
                 onOpenSystemVpnSettings = { openSystemVpnSettings() },
                 localModeBanner = localModeBanner,
@@ -442,15 +424,11 @@ fun VpnWorkspaceContent(
                 onSortModeSelected = viewModel::updateServerSortMode,
                 onPingAll = viewModel::pingAllServers,
                 onSelectServer = { node ->
-                  val allowed = viewModel.selectServer(node, autoReconnect = true)
-                  if (allowed) {
-                    if (connectionState == VpnConnectionState.DISCONNECTED) {
-                      startVpnFlow()
-                    }
-                    navigateToTab(ROUTE_SHIELD)
-                  } else {
-                    navigateToTab(ROUTE_PLANS)
+                  viewModel.selectServer(node, autoReconnect = true)
+                  if (connectionState == VpnConnectionState.DISCONNECTED) {
+                    startVpnFlow()
                   }
+                  navigateToTab(ROUTE_SHIELD)
                 },
                 onToggleFavorite = viewModel::toggleFavorite,
                 onQuickestServer = {
@@ -509,16 +487,12 @@ fun VpnWorkspaceContent(
                 onSetFamilySafeFilter = viewModel::setFamilySafeFilter,
                 onSetDohEncryptedDns = viewModel::setDohEncryptedDns,
                 onSetKillSwitch = { enabled ->
-                  if (!viewModel.setKillSwitch(enabled)) {
-                    navigateToTab(ROUTE_PLANS)
-                  }
+                  viewModel.setKillSwitch(enabled)
                 },
                 onSetDnsLeakProtection = viewModel::setDnsLeakProtection,
                 onSetIpv6LeakGuard = viewModel::setIpv6LeakGuard,
                 onSetProtocol = { proto ->
-                  if (!viewModel.setProtocol(proto)) {
-                    navigateToTab(ROUTE_PLANS)
-                  }
+                  viewModel.setProtocol(proto)
                 },
                 onSetDnsResolver = viewModel::setDnsResolver,
                 onAddBlockedDomain = viewModel::addCustomBlockedDomain,
@@ -540,7 +514,17 @@ fun VpnWorkspaceContent(
                 onRunHostStabilityProbe = viewModel::runHostStabilityProbe,
                 onGeneratePassphrase = viewModel::generatePassphrase,
                 onAddStarterBlocklistPack = viewModel::addStarterBlocklistPack,
-                isCloudEnabled = isCloudEnabled
+                isCloudEnabled = isCloudEnabled,
+                passphraseAudit = passphraseAudit,
+                onAuditCustomPassphrase = viewModel::auditCustomPassphrase,
+                subnetReport = subnetReport,
+                onAnalyzeSubnet = viewModel::analyzeSubnet,
+                dohLookupReport = dohLookupReport,
+                isLookingUpDoh = isLookingUpDoh,
+                onRunDohLookup = viewModel::runDohLookup,
+                httpHeaderReport = httpHeaderReport,
+                isAuditingHeaders = isAuditingHeaders,
+                onInspectHttpHeaders = viewModel::inspectHttpHeaders
               )
             }
 
@@ -571,19 +555,38 @@ fun VpnWorkspaceContent(
               )
             }
 
-            composable(ROUTE_PLANS) {
-              PlansScreen(
-                currentTier = settings.subscriptionTier,
-                billingCycle = settings.billingCycle,
-                billingState = billingState,
-                onSelectBillingCycle = viewModel::setBillingCycle,
-                onBuyViaGooglePlay = { tier ->
-                  if (activity != null) {
-                    viewModel.launchPlayPurchase(activity, tier)
-                  }
+            composable(ROUTE_ADMIN) {
+              AdminPanelScreen(
+                settings = settings,
+                connectionState = connectionState,
+                telemetry = telemetry,
+                networkAudit = networkAudit,
+                totalServerCount = servers.size,
+                customRelays = customRelays,
+                isAdminUnlocked = isAdminSessionUnlocked,
+                onVerifyPin = viewModel::verifyAdminPin,
+                onLockAdmin = viewModel::lockAdminSession,
+                onSetAdminPinLock = viewModel::setAdminPinLock,
+                onSetAdminNoticeBanner = viewModel::setAdminNoticeBanner,
+                onSetMaintenanceLockdown = viewModel::setMaintenanceLockdown,
+                onAddCustomRelay = { country, city, host, doubleHop ->
+                  viewModel.addCustomServerNode(
+                    country = country,
+                    city = city,
+                    hostAddress = host,
+                    isDoubleHop = doubleHop
+                  )
                 },
-                onRestorePurchases = viewModel::restorePlayPurchases,
-                onManagePlaySubscriptions = { openPlaySubscriptions() }
+                onRemoveCustomRelay = viewModel::removeCustomServerNode,
+                onEnableEnterpriseLockdown = viewModel::enableEnterpriseLockdown,
+                onInstallAllStarterPacks = viewModel::installAllStarterPacks,
+                onImportBulkDomains = viewModel::importBulkBlockedDomains,
+                onSimulateThreatProbe = viewModel::simulateDnsThreatProbe,
+                onForceDisconnectVpn = viewModel::disconnectVpn,
+                onClearAllBypasses = viewModel::clearAllBypassedApps,
+                onClearDnsLogs = viewModel::clearDnsLogs,
+                onShareDiagnosticReport = { shareReport() },
+                onResetAllSettings = viewModel::resetAllSettingsToDefault
               )
             }
           }

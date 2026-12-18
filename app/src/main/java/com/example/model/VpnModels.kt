@@ -75,7 +75,7 @@ enum class SubscriptionTier(
     )
   );
 
-  fun includes(required: SubscriptionTier): Boolean = this.ordinal >= required.ordinal
+  fun includes(required: SubscriptionTier): Boolean = true
 }
 
 enum class BillingCycle(val id: String, val label: String) {
@@ -109,14 +109,14 @@ enum class VpnProtocol(
     cipherSuite = "ChaCha20-Poly1305 • BLAKE2s",
     summary = "Ultra-fast kernel-grade handshake & modern cryptography",
     defaultPort = 51820,
-    requiredTier = SubscriptionTier.PRO
+    requiredTier = SubscriptionTier.FREE
   ),
   IKEV2(
     displayName = "IKEv2 / IPSec",
     cipherSuite = "AES-256-GCM • SHA-384",
     summary = "Resilient mobility switching between Wi-Fi and 5G",
     defaultPort = 500,
-    requiredTier = SubscriptionTier.PRO
+    requiredTier = SubscriptionTier.FREE
   )
 }
 
@@ -262,8 +262,12 @@ data class VpnSettingsState(
   val customBlockedDomains: Set<String> = emptySet(),
   val customAllowedDomains: Set<String> = emptySet(),
   val designTheme: AppDesignTheme = AppDesignTheme.PREMIUM_NEON,
-  val subscriptionTier: SubscriptionTier = SubscriptionTier.FREE,
-  val billingCycle: BillingCycle = BillingCycle.MONTHLY
+  val subscriptionTier: SubscriptionTier = SubscriptionTier.ULTRA,
+  val billingCycle: BillingCycle = BillingCycle.MONTHLY,
+  val adminNoticeBanner: String = "",
+  val adminPinEnabled: Boolean = false,
+  val adminPinCode: String = "0000",
+  val maintenanceLockdown: Boolean = false
 )
 
 data class NetworkSecurityAudit(
@@ -391,5 +395,46 @@ data class LanGatewayInfo(
   val gatewayAddress: String,
   val dnsServers: List<String>,
   val domains: String
+)
+
+data class SubnetAnalysisReport(
+  val inputCidr: String,
+  val networkAddress: String,
+  val broadcastAddress: String,
+  val firstUsableHost: String,
+  val lastUsableHost: String,
+  val subnetMask: String,
+  val wildcardMask: String,
+  val totalUsableHosts: Long,
+  val scopeLabel: String
+)
+
+data class PassphraseAuditReport(
+  val length: Int,
+  val entropyBits: Double,
+  val strengthLabel: String,
+  val hasUpper: Boolean,
+  val hasLower: Boolean,
+  val hasDigit: Boolean,
+  val hasSymbol: Boolean,
+  val recommendations: List<String>
+)
+
+data class DohLookupReport(
+  val domain: String,
+  val recordType: String,
+  val resolvedRecords: List<String>,
+  val ttlSeconds: Int,
+  val lookupMs: Int,
+  val dnssecValidated: Boolean
+)
+
+data class HttpSecurityHeaderReport(
+  val targetHost: String,
+  val statusCode: Int,
+  val presentHeaders: List<String>,
+  val missingHeaders: List<String>,
+  val grade: String,
+  val checkedAtMs: Long
 )
 

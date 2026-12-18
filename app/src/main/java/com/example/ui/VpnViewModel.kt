@@ -1,14 +1,11 @@
 package com.example.ui
 
-import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.billing.PlayBillingManager
-import com.example.billing.PlayBillingUiState
 import com.example.data.CyberNetworkTools
 import com.example.data.NetworkSecurityAuditor
 import com.example.data.VpnPreferencesRepository
@@ -17,12 +14,16 @@ import com.example.firebase.CloudUserProfile
 import com.example.firebase.CloudVpnConfig
 import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
+import com.example.model.DnsAction
 import com.example.model.DnsResolverOption
+import com.example.model.DohLookupReport
 import com.example.model.DomainCheckResult
 import com.example.model.HostStabilityReport
+import com.example.model.HttpSecurityHeaderReport
 import com.example.model.InstalledAppInfo
 import com.example.model.LanGatewayInfo
 import com.example.model.NetworkSecurityAudit
+import com.example.model.PassphraseAuditReport
 import com.example.model.PortScanReport
 import com.example.model.PublicIpReport
 import com.example.model.SecurityPreset
@@ -30,6 +31,7 @@ import com.example.model.ServerFeatureFilter
 import com.example.model.ServerRegion
 import com.example.model.ServerSortMode
 import com.example.model.SpeedBenchmarkResult
+import com.example.model.SubnetAnalysisReport
 import com.example.model.SubscriptionTier
 import com.example.model.TlsCertReport
 import com.example.model.VpnConnectionState
@@ -37,6 +39,7 @@ import com.example.model.VpnProtocol
 import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
 import com.example.vpn.TanmayVpnService
+import com.example.vpn.ThreatBlocklist
 import com.example.vpn.VpnRuntimeController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -133,6 +136,28 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   private val _generatedPassphrase = MutableStateFlow(CyberNetworkTools.generateSecurePassphrase())
   val generatedPassphrase: StateFlow<String> = _generatedPassphrase
 
+  private val _passphraseAudit = MutableStateFlow(
+    CyberNetworkTools.auditPassphraseStrength(_generatedPassphrase.value)
+  )
+  val passphraseAudit: StateFlow<PassphraseAuditReport> = _passphraseAudit
+
+  private val _subnetReport = MutableStateFlow<SubnetAnalysisReport?>(
+    CyberNetworkTools.analyzeSubnetCidr("10.8.0.0/24").getOrNull()
+  )
+  val subnetReport: StateFlow<SubnetAnalysisReport?> = _subnetReport
+
+  private val _dohLookupReport = MutableStateFlow<DohLookupReport?>(null)
+  val dohLookupReport: StateFlow<DohLookupReport?> = _dohLookupReport
+
+  private val _isLookingUpDoh = MutableStateFlow(false)
+  val isLookingUpDoh: StateFlow<Boolean> = _isLookingUpDoh
+
+  private val _httpHeaderReport = MutableStateFlow<HttpSecurityHeaderReport?>(null)
+  val httpHeaderReport: StateFlow<HttpSecurityHeaderReport?> = _httpHeaderReport
+
+  private val _isAuditingHeaders = MutableStateFlow(false)
+  val isAuditingHeaders: StateFlow<Boolean> = _isAuditingHeaders
+
   private val _activePreset = MutableStateFlow<SecurityPreset?>(SecurityPreset.BALANCED)
   val activePreset: StateFlow<SecurityPreset?> = _activePreset
 
@@ -148,16 +173,11 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   private val _uiNotice = MutableStateFlow<String?>(null)
   val uiNotice: StateFlow<String?> = _uiNotice
 
-  private val playBillingManager = PlayBillingManager(
-    context = appContext,
-    onEntitledTierChanged = { entitledTier ->
-      setSubscriptionTier(entitledTier, silent = true)
-    },
-    onBillingNotice = { msg ->
-      _uiNotice.value = msg
-    }
-  )
-  val billingState: StateFlow<PlayBillingUiState> = playBillingManager.uiState
+  private val _isAdminSessionUnlocked = MutableStateFlow(false)
+  val isAdminSessionUnlocked: StateFlow<Boolean> = _isAdminSessionUnlocked
+
+  val customRelays: StateFlow<List<VpnServerNode>> = prefsRepo.customRelaysFlow
+    .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
   val settings: StateFlow<VpnSettingsState> = prefsRepo.settingsFlow
     .stateIn(viewModelScope, SharingStarted.Eagerly, VpnSettingsState())
@@ -197,6 +217,16 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }.stateIn(viewModelScope, SharingStarted.Eagerly, VpnServerCatalog.defaultNodes.first())
 
   init {
+    viewModelScope.launch(safeCoroutineHandler) {
+      customRelays.collect { extras ->
+        val existingPings = _servers.value.associate { it.id to it.latencyMs }
+        val combined = (extras + VpnServerCatalog.defaultNodes)
+          .distinctBy { it.id }
+          .map { node -> node.copy(latencyMs = existingPings[node.id] ?: node.latencyMs) }
+        _servers.value = combined
+      }
+    }
+
     viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       combine(connectionState, settings) { conn, cfg -> conn to cfg }
         .collect { (conn, cfg) ->
@@ -226,12 +256,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     pingAllServers()
     probeDnsResolvers()
-    playBillingManager.startConnection()
-  }
-
-  override fun onCleared() {
-    playBillingManager.endConnection()
-    super.onCleared()
   }
 
   fun clearUiNotice() {
@@ -307,6 +331,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   fun prepareVpnIntent(): Intent? = runCatching { VpnService.prepare(appContext) }.getOrNull()
 
   fun connectVpn() {
+    if (settings.value.maintenanceLockdown) {
+      _uiNotice.value = "Maintenance Lockdown is enabled in Admin Panel. Disable it to connect."
+      return
+    }
     if (prepareVpnIntent() != null) {
       _uiNotice.value = "Grant Android VPN permission to activate the tunnel."
       return
@@ -432,7 +460,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
   fun applySecurityPreset(preset: SecurityPreset) {
     _activePreset.value = preset
-    val current = settings.value
     viewModelScope.launch {
       when (preset) {
         SecurityPreset.BALANCED -> {
@@ -456,11 +483,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
           prefsRepo.setDohEncryptedDns(true)
           prefsRepo.setDnsLeakProtection(true)
           prefsRepo.setIpv6LeakGuard(true)
+          prefsRepo.setKillSwitch(true)
           prefsRepo.setDnsResolver(DnsResolverOption.ADGUARD)
-          if (current.subscriptionTier != SubscriptionTier.FREE) {
-            prefsRepo.setKillSwitch(true)
-          }
-          _uiNotice.value = "Applied Stealth Fortress (DoH + Social + Crypto Guard)"
+          _uiNotice.value = "Applied Stealth Fortress (DoH + Kill Switch + Social + Crypto Guard)"
         }
         SecurityPreset.GAMING_LOW_PING -> {
           prefsRepo.setMalwareShield(true)
@@ -481,13 +506,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
           prefsRepo.setDohEncryptedDns(true)
           prefsRepo.setDnsLeakProtection(true)
           prefsRepo.setIpv6LeakGuard(true)
+          prefsRepo.setKillSwitch(true)
           prefsRepo.setDnsResolver(DnsResolverOption.QUAD9)
-          if (current.subscriptionTier != SubscriptionTier.FREE) {
-            prefsRepo.setKillSwitch(true)
-            _uiNotice.value = "Applied Public Wi-Fi Lockdown with Strict Kill Switch"
-          } else {
-            _uiNotice.value = "Applied Public Wi-Fi Lockdown (Upgrade to Pro for Strict Kill Switch)"
-          }
+          _uiNotice.value = "Applied Public Wi-Fi Lockdown with Strict Kill Switch"
         }
       }
       if (connectionState.value == VpnConnectionState.CONNECTED) {
@@ -497,11 +518,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectServer(server: VpnServerNode, autoReconnect: Boolean = true): Boolean {
-    val currentTier = settings.value.subscriptionTier
-    if (!currentTier.includes(server.requiredTier)) {
-      _uiNotice.value = "${server.fullName} requires ${server.requiredTier.displayName} plan."
-      return false
-    }
     viewModelScope.launch {
       prefsRepo.setSelectedServer(server.id)
       prefsRepo.setDnsResolver(server.suggestedDns)
@@ -513,13 +529,11 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectQuickestServer() {
-    val currentTier = settings.value.subscriptionTier
-    val allowed = _servers.value.filter { currentTier.includes(it.requiredTier) }
+    val allowed = _servers.value
     val fastest = allowed
       .filter { it.latencyMs != null }
       .minByOrNull { it.latencyMs ?: Int.MAX_VALUE }
-      ?: allowed.firstOrNull()
-      ?: _servers.value.first()
+      ?: allowed.first()
     selectServer(fastest, autoReconnect = true)
   }
 
@@ -563,11 +577,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setProtocol(protocol: VpnProtocol): Boolean {
-    val currentTier = settings.value.subscriptionTier
-    if (!currentTier.includes(protocol.requiredTier)) {
-      _uiNotice.value = "${protocol.displayName} requires ${protocol.requiredTier.displayName} plan."
-      return false
-    }
     viewModelScope.launch {
       prefsRepo.setProtocol(protocol)
       if (connectionState.value == VpnConnectionState.CONNECTED) {
@@ -622,10 +631,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setKillSwitch(enabled: Boolean): Boolean {
-    if (enabled && settings.value.subscriptionTier == SubscriptionTier.FREE) {
-      _uiNotice.value = "Strict VPN Kill Switch is unlocked on Tanmay Pro & Ultra plans."
-      return false
-    }
     _activePreset.value = null
     viewModelScope.launch {
       prefsRepo.setKillSwitch(enabled)
@@ -665,15 +670,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun toggleAppBypass(packageName: String) {
-    val cfg = settings.value
-    val isCurrentlyBypassed = cfg.bypassedPackages.contains(packageName)
-    if (!isCurrentlyBypassed &&
-      cfg.subscriptionTier == SubscriptionTier.FREE &&
-      cfg.bypassedPackages.size >= 5
-    ) {
-      _uiNotice.value = "Free Shield allows up to 5 split-tunnel apps. Upgrade to Pro for unlimited."
-      return
-    }
     viewModelScope.launch {
       prefsRepo.toggleBypassedPackage(packageName)
       _installedApps.update { list ->
@@ -711,24 +707,12 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       prefsRepo.setSubscriptionTier(tier)
       if (!silent) {
-        _uiNotice.value = "Activated ${tier.displayName} (${tier.badgeLabel}) plan"
+        _uiNotice.value = "All-Free Shield active (${tier.badgeLabel})"
       }
       if (connectionState.value == VpnConnectionState.CONNECTED) {
         connectVpn()
       }
     }
-  }
-
-  fun launchPlayPurchase(activity: Activity, tier: SubscriptionTier) {
-    playBillingManager.launchSubscriptionPurchase(
-      activity = activity,
-      tier = tier,
-      billingCycle = settings.value.billingCycle
-    )
-  }
-
-  fun restorePlayPurchases() {
-    playBillingManager.refreshPurchases()
   }
 
   fun setBillingCycle(cycle: BillingCycle) {
@@ -792,12 +776,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectRandomServer() {
-    val currentTier = settings.value.subscriptionTier
     val currentId = settings.value.selectedServerId
-    val eligible = _servers.value.filter { currentTier.includes(it.requiredTier) }
+    val eligible = _servers.value
     val nextNode = eligible.filter { it.id != currentId }.randomOrNull()
-      ?: eligible.firstOrNull()
-      ?: _servers.value.first()
+      ?: eligible.first()
     selectServer(nextNode, autoReconnect = true)
     _uiNotice.value = "Privacy Hop switched to ${nextNode.fullName}"
   }
@@ -850,6 +832,50 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun analyzeSubnet(rawCidr: String) {
+    CyberNetworkTools.analyzeSubnetCidr(rawCidr)
+      .onSuccess { _subnetReport.value = it }
+      .onFailure { err ->
+        _uiNotice.value = err.localizedMessage ?: "Invalid IPv4 CIDR block"
+      }
+  }
+
+  fun auditCustomPassphrase(passphrase: String) {
+    _passphraseAudit.value = CyberNetworkTools.auditPassphraseStrength(passphrase)
+  }
+
+  fun runDohLookup(domain: String, type: String = "A") {
+    if (_isLookingUpDoh.value) return
+    viewModelScope.launch(safeCoroutineHandler) {
+      _isLookingUpDoh.value = true
+      try {
+        CyberNetworkTools.performDohLookup(domain, type)
+          .onSuccess { _dohLookupReport.value = it }
+          .onFailure { err ->
+            _uiNotice.value = err.localizedMessage ?: "DoH lookup failed"
+          }
+      } finally {
+        _isLookingUpDoh.value = false
+      }
+    }
+  }
+
+  fun inspectHttpHeaders(host: String) {
+    if (_isAuditingHeaders.value) return
+    viewModelScope.launch(safeCoroutineHandler) {
+      _isAuditingHeaders.value = true
+      try {
+        CyberNetworkTools.inspectHttpSecurityHeaders(host)
+          .onSuccess { _httpHeaderReport.value = it }
+          .onFailure { err ->
+            _uiNotice.value = err.localizedMessage ?: "HTTP header audit failed"
+          }
+      } finally {
+        _isAuditingHeaders.value = false
+      }
+    }
+  }
+
   fun refreshLanGatewayInfo() {
     viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       _lanGatewayInfo.value = NetworkSecurityAuditor.inspectLanGateway(appContext)
@@ -858,7 +884,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun generatePassphrase(length: Int = 24, includeSymbols: Boolean = true) {
-    _generatedPassphrase.value = CyberNetworkTools.generateSecurePassphrase(length, includeSymbols)
+    val next = CyberNetworkTools.generateSecurePassphrase(length, includeSymbols)
+    _generatedPassphrase.value = next
+    _passphraseAudit.value = CyberNetworkTools.auditPassphraseStrength(next)
   }
 
   fun addStarterBlocklistPack(domains: List<String>, packLabel: String) {
@@ -878,6 +906,185 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
       if (connectionState.value == VpnConnectionState.CONNECTED) {
         connectVpn()
       }
+    }
+  }
+
+  // --- Admin Panel Controls ---
+
+  fun verifyAdminPin(attempt: String): Boolean {
+    val matches = attempt.trim() == settings.value.adminPinCode
+    if (matches) {
+      _isAdminSessionUnlocked.value = true
+      _uiNotice.value = "Admin console unlocked"
+    } else {
+      _uiNotice.value = "Incorrect Admin PIN"
+    }
+    return matches
+  }
+
+  fun lockAdminSession() {
+    _isAdminSessionUnlocked.value = false
+  }
+
+  fun setAdminPinLock(enabled: Boolean, pinCode: String) {
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.setAdminPinLock(enabled, pinCode)
+      if (!enabled) {
+        _isAdminSessionUnlocked.value = true
+      }
+      _uiNotice.value = if (enabled) {
+        "Admin PIN lock enabled"
+      } else {
+        "Admin PIN lock disabled"
+      }
+    }
+  }
+
+  fun setAdminNoticeBanner(banner: String) {
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.setAdminNoticeBanner(banner)
+      _uiNotice.value = if (banner.isBlank()) {
+        "Cleared Admin broadcast banner"
+      } else {
+        "Admin broadcast notice updated"
+      }
+    }
+  }
+
+  fun setMaintenanceLockdown(enabled: Boolean) {
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.setMaintenanceLockdown(enabled)
+      if (enabled && connectionState.value == VpnConnectionState.CONNECTED) {
+        disconnectVpn()
+      }
+      _uiNotice.value = if (enabled) {
+        "Maintenance Lockdown activated"
+      } else {
+        "Maintenance Lockdown lifted"
+      }
+    }
+  }
+
+  fun addCustomServerNode(
+    country: String,
+    city: String,
+    hostAddress: String,
+    pingPort: Int = 443,
+    isDoubleHop: Boolean = false,
+    isAntiMalware: Boolean = true,
+    isStreaming: Boolean = true,
+    isGaming: Boolean = true
+  ): Boolean {
+    val cleanCountry = country.trim()
+    val cleanCity = city.trim()
+    val cleanHost = hostAddress.trim()
+    if (cleanCountry.isBlank() || cleanCity.isBlank() || cleanHost.isBlank()) {
+      _uiNotice.value = "Enter country, city, and host IP for custom relay."
+      return false
+    }
+    val slug = (cleanCountry.take(2) + "-" + cleanCity.take(3) + "-" + (System.currentTimeMillis() % 10000))
+      .lowercase()
+      .replace(Regex("[^a-z0-9-]"), "")
+    val node = VpnServerNode(
+      id = "custom-$slug",
+      country = cleanCountry,
+      city = cleanCity,
+      flagEmoji = "🛰️",
+      region = ServerRegion.SPECIALTY,
+      hostAddress = cleanHost,
+      pingPort = pingPort.coerceIn(1, 65535),
+      loadPercent = 8,
+      isDoubleHop = isDoubleHop,
+      isAntiMalware = isAntiMalware,
+      isStreaming = isStreaming,
+      isGaming = isGaming,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.QUAD9
+    )
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.addCustomRelay(node)
+      _uiNotice.value = "Provisioned custom relay: ${node.fullName}"
+    }
+    return true
+  }
+
+  fun removeCustomServerNode(nodeId: String) {
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.removeCustomRelay(nodeId)
+      if (settings.value.selectedServerId == nodeId) {
+        prefsRepo.setSelectedServer("in-mum-01")
+      }
+      _uiNotice.value = "Removed custom relay $nodeId"
+    }
+  }
+
+  fun enableEnterpriseLockdown() {
+    _activePreset.value = SecurityPreset.STEALTH_FORTRESS
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.setMalwareShield(true)
+      prefsRepo.setPhishingGuard(true)
+      prefsRepo.setAdTrackerBlocker(true)
+      prefsRepo.setCryptoMinerGuard(true)
+      prefsRepo.setSocialTrackerBlocker(true)
+      prefsRepo.setFamilySafeFilter(true)
+      prefsRepo.setDohEncryptedDns(true)
+      prefsRepo.setKillSwitch(true)
+      prefsRepo.setDnsLeakProtection(true)
+      prefsRepo.setIpv6LeakGuard(true)
+      prefsRepo.setProtocol(VpnProtocol.WIREGUARD)
+      prefsRepo.setDnsResolver(DnsResolverOption.QUAD9)
+      _uiNotice.value = "Enterprise 10/10 Firewall Lockdown enabled"
+      if (connectionState.value == VpnConnectionState.CONNECTED) {
+        connectVpn()
+      }
+    }
+  }
+
+  fun installAllStarterPacks() {
+    val combined = (
+      ThreatBlocklist.telemetryStarterPack +
+        ThreatBlocklist.webminerStarterPack +
+        ThreatBlocklist.malwareStarterPack +
+        ThreatBlocklist.socialStarterPack
+      ).distinct()
+    viewModelScope.launch(safeCoroutineHandler) {
+      combined.forEach { prefsRepo.addCustomBlockedDomain(it) }
+      _uiNotice.value = "Installed all 4 threat intelligence packs (${combined.size} rules)"
+    }
+  }
+
+  fun importBulkBlockedDomains(rawText: String): Int {
+    val tokens = rawText.split(',', '\n', ';', ' ')
+      .map { it.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/") }
+      .filter { it.contains(".") && !it.contains(" ") }
+      .distinct()
+    if (tokens.isEmpty()) {
+      _uiNotice.value = "No valid domains found to import."
+      return 0
+    }
+    viewModelScope.launch(safeCoroutineHandler) {
+      tokens.forEach { prefsRepo.addCustomBlockedDomain(it) }
+      _uiNotice.value = "Imported ${tokens.size} custom firewall rule(s)"
+    }
+    return tokens.size
+  }
+
+  fun simulateDnsThreatProbe(domain: String, action: DnsAction) {
+    val cleanDomain = domain.trim().ifBlank { "probe-malware.invalid" }
+    VpnRuntimeController.recordDnsEvent(
+      domain = cleanDomain,
+      action = action,
+      resolverIp = if (action == DnsAction.ALLOWED) settings.value.dnsResolver.primaryIp else "Admin Firewall"
+    )
+    _uiNotice.value = "Simulated DNS probe for $cleanDomain (${action.name})"
+  }
+
+  fun resetAllSettingsToDefault() {
+    viewModelScope.launch(safeCoroutineHandler) {
+      prefsRepo.resetAllToDefaults()
+      _activePreset.value = SecurityPreset.BALANCED
+      _isAdminSessionUnlocked.value = false
+      _uiNotice.value = "Reset all VPN & Admin settings to factory defaults"
     }
   }
 }

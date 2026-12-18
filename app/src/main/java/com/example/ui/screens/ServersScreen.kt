@@ -24,7 +24,6 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
@@ -421,7 +420,6 @@ fun ServersScreen(
             ServerNodeCard(
               node = node,
               isSelected = node.id == selectedServerId,
-              isLocked = !currentTier.includes(node.requiredTier),
               isFavorite = favoriteIds.contains(node.id),
               onSelect = { onSelectServer(node) },
               onToggleFavorite = { onToggleFavorite(node.id) }
@@ -437,7 +435,6 @@ fun ServersScreen(
 private fun ServerNodeCard(
   node: VpnServerNode,
   isSelected: Boolean,
-  isLocked: Boolean,
   isFavorite: Boolean,
   onSelect: () -> Unit,
   onToggleFavorite: () -> Unit
@@ -496,12 +493,7 @@ private fun ServerNodeCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-          val tierColor = when (node.requiredTier) {
-            SubscriptionTier.FREE -> vpnColors.protectedGreen
-            SubscriptionTier.PRO -> vpnColors.telemetryCyan
-            SubscriptionTier.ULTRA -> vpnColors.warningAmber
-          }
-          NodeTagBadge(node.requiredTier.badgeLabel, tierColor)
+          NodeTagBadge("FREE", vpnColors.protectedGreen)
           if (node.isDoubleHop) {
             NodeTagBadge("Double-Hop", vpnColors.telemetryCyan)
           }
@@ -548,13 +540,6 @@ private fun ServerNodeCard(
               contentDescription = "Selected",
               tint = vpnColors.protectedGreen,
               modifier = Modifier.size(18.dp)
-            )
-          } else if (isLocked) {
-            Icon(
-              imageVector = Icons.Rounded.Lock,
-              contentDescription = "Requires ${node.requiredTier.displayName}",
-              tint = vpnColors.warningAmber,
-              modifier = Modifier.size(16.dp)
             )
           }
           IconButton(

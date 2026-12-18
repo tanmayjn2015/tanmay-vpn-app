@@ -158,7 +158,7 @@ fun SplitTunnelAndSettingsScreen(
                 border = BorderStroke(1.dp, vpnColors.protectedGreen.copy(alpha = 0.5f))
               ) {
                 Text(
-                  text = settings.subscriptionTier.badgeLabel,
+                  text = "ALL FREE",
                   style = MaterialTheme.typography.labelSmall,
                   color = vpnColors.protectedGreen,
                   modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -479,7 +479,7 @@ fun SplitTunnelAndSettingsScreen(
           }
           Spacer(modifier = Modifier.height(4.dp))
           Text(
-            text = "Toggle ON to allow an app to bypass the VPN tunnel (e.g. local banking or LAN tools).",
+            text = "Unlimited Free: Toggle ON to allow any app to bypass the VPN tunnel (e.g. local banking or LAN tools).",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )

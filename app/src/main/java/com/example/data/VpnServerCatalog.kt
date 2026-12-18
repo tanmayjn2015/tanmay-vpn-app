@@ -77,7 +77,7 @@ object VpnServerCatalog {
       loadPercent = 28,
       isAntiMalware = true,
       isStreaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.QUAD9
     ),
     VpnServerNode(
@@ -90,7 +90,7 @@ object VpnServerCatalog {
       pingPort = 443,
       loadPercent = 42,
       isGaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.CLOUDFLARE
     ),
     VpnServerNode(
@@ -103,7 +103,7 @@ object VpnServerCatalog {
       pingPort = 53,
       loadPercent = 36,
       isStreaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.CLOUDFLARE
     ),
     VpnServerNode(
@@ -117,7 +117,7 @@ object VpnServerCatalog {
       loadPercent = 38,
       isAntiMalware = true,
       isStreaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.ADGUARD
     ),
     VpnServerNode(
@@ -130,7 +130,7 @@ object VpnServerCatalog {
       pingPort = 443,
       loadPercent = 49,
       isStreaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.OPENDNS
     ),
     VpnServerNode(
@@ -143,7 +143,7 @@ object VpnServerCatalog {
       pingPort = 443,
       loadPercent = 54,
       isStreaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.OPENDNS
     ),
     VpnServerNode(
@@ -156,7 +156,7 @@ object VpnServerCatalog {
       pingPort = 443,
       loadPercent = 29,
       isAntiMalware = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.QUAD9
     ),
     VpnServerNode(
@@ -169,7 +169,7 @@ object VpnServerCatalog {
       pingPort = 443,
       loadPercent = 47,
       isStreaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.CLOUDFLARE
     ),
     VpnServerNode(
@@ -183,7 +183,7 @@ object VpnServerCatalog {
       loadPercent = 19,
       isDoubleHop = true,
       isAntiMalware = true,
-      requiredTier = SubscriptionTier.ULTRA,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.QUAD9
     ),
     VpnServerNode(
@@ -197,7 +197,7 @@ object VpnServerCatalog {
       loadPercent = 16,
       isDoubleHop = true,
       isAntiMalware = true,
-      requiredTier = SubscriptionTier.ULTRA,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.ADGUARD
     ),
     VpnServerNode(
@@ -211,7 +211,7 @@ object VpnServerCatalog {
       loadPercent = 14,
       isDoubleHop = true,
       isAntiMalware = true,
-      requiredTier = SubscriptionTier.ULTRA,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.QUAD9
     ),
     VpnServerNode(
@@ -239,7 +239,7 @@ object VpnServerCatalog {
       loadPercent = 34,
       isStreaming = true,
       isAntiMalware = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.ADGUARD
     ),
     VpnServerNode(
@@ -252,7 +252,7 @@ object VpnServerCatalog {
       pingPort = 443,
       loadPercent = 29,
       isStreaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.CLOUDFLARE
     ),
     VpnServerNode(
@@ -265,7 +265,7 @@ object VpnServerCatalog {
       pingPort = 443,
       loadPercent = 37,
       isStreaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.OPENDNS
     ),
     VpnServerNode(
@@ -279,7 +279,7 @@ object VpnServerCatalog {
       loadPercent = 31,
       isGaming = true,
       isStreaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.CLOUDFLARE
     ),
     VpnServerNode(
@@ -292,7 +292,7 @@ object VpnServerCatalog {
       pingPort = 443,
       loadPercent = 22,
       isAntiMalware = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.QUAD9
     ),
     VpnServerNode(
@@ -305,7 +305,7 @@ object VpnServerCatalog {
       pingPort = 443,
       loadPercent = 26,
       isGaming = true,
-      requiredTier = SubscriptionTier.PRO,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.ADGUARD
     ),
     VpnServerNode(
@@ -319,7 +319,7 @@ object VpnServerCatalog {
       loadPercent = 12,
       isDoubleHop = true,
       isAntiMalware = true,
-      requiredTier = SubscriptionTier.ULTRA,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.QUAD9
     ),
     VpnServerNode(
@@ -334,7 +334,168 @@ object VpnServerCatalog {
       isDoubleHop = true,
       isAntiMalware = true,
       isStreaming = true,
-      requiredTier = SubscriptionTier.ULTRA,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.ADGUARD
+    ),
+    VpnServerNode(
+      id = "ar-eze-01",
+      country = "Argentina",
+      city = "Buenos Aires",
+      flagEmoji = "🇦🇷",
+      region = ServerRegion.AMERICAS,
+      hostAddress = "1.1.1.1",
+      pingPort = 443,
+      loadPercent = 23,
+      isStreaming = true,
+      isGaming = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "cl-scl-01",
+      country = "Chile",
+      city = "Santiago",
+      flagEmoji = "🇨🇱",
+      region = ServerRegion.AMERICAS,
+      hostAddress = "9.9.9.9",
+      pingPort = 443,
+      loadPercent = 34,
+      isGaming = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.QUAD9
+    ),
+    VpnServerNode(
+      id = "mx-mex-01",
+      country = "Mexico",
+      city = "Mexico City",
+      flagEmoji = "🇲🇽",
+      region = ServerRegion.AMERICAS,
+      hostAddress = "208.67.222.222",
+      pingPort = 443,
+      loadPercent = 29,
+      isStreaming = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.OPENDNS
+    ),
+    VpnServerNode(
+      id = "ie-dub-01",
+      country = "Ireland",
+      city = "Dublin",
+      flagEmoji = "🇮🇪",
+      region = ServerRegion.EUROPE,
+      hostAddress = "1.0.0.1",
+      pingPort = 443,
+      loadPercent = 19,
+      isAntiMalware = true,
+      isStreaming = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "at-vie-01",
+      country = "Austria",
+      city = "Vienna",
+      flagEmoji = "🇦🇹",
+      region = ServerRegion.EUROPE,
+      hostAddress = "94.140.14.14",
+      pingPort = 443,
+      loadPercent = 21,
+      isAntiMalware = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.ADGUARD
+    ),
+    VpnServerNode(
+      id = "cz-prg-01",
+      country = "Czechia",
+      city = "Prague",
+      flagEmoji = "🇨🇿",
+      region = ServerRegion.EUROPE,
+      hostAddress = "9.9.9.9",
+      pingPort = 443,
+      loadPercent = 25,
+      isGaming = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.QUAD9
+    ),
+    VpnServerNode(
+      id = "pt-lis-01",
+      country = "Portugal",
+      city = "Lisbon",
+      flagEmoji = "🇵🇹",
+      region = ServerRegion.EUROPE,
+      hostAddress = "1.1.1.1",
+      pingPort = 443,
+      loadPercent = 18,
+      isStreaming = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "th-bkk-01",
+      country = "Thailand",
+      city = "Bangkok",
+      flagEmoji = "🇹🇭",
+      region = ServerRegion.ASIA_PACIFIC,
+      hostAddress = "1.0.0.1",
+      pingPort = 443,
+      loadPercent = 33,
+      isGaming = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "id-cgk-01",
+      country = "Indonesia",
+      city = "Jakarta",
+      flagEmoji = "🇮🇩",
+      region = ServerRegion.ASIA_PACIFIC,
+      hostAddress = "9.9.9.9",
+      pingPort = 443,
+      loadPercent = 36,
+      isAntiMalware = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.QUAD9
+    ),
+    VpnServerNode(
+      id = "tw-tpe-01",
+      country = "Taiwan",
+      city = "Taipei",
+      flagEmoji = "🇹🇼",
+      region = ServerRegion.ASIA_PACIFIC,
+      hostAddress = "1.1.1.1",
+      pingPort = 443,
+      loadPercent = 20,
+      isGaming = true,
+      isStreaming = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.CLOUDFLARE
+    ),
+    VpnServerNode(
+      id = "ch-gva-sec",
+      country = "Switzerland",
+      city = "Geneva Quantum",
+      flagEmoji = "🇨🇭",
+      region = ServerRegion.SPECIALTY,
+      hostAddress = "9.9.9.9",
+      pingPort = 443,
+      loadPercent = 11,
+      isDoubleHop = true,
+      isAntiMalware = true,
+      requiredTier = SubscriptionTier.FREE,
+      suggestedDns = DnsResolverOption.QUAD9
+    ),
+    VpnServerNode(
+      id = "bh-bah-sec",
+      country = "Bahrain",
+      city = "Manama Stealth",
+      flagEmoji = "🇧🇭",
+      region = ServerRegion.SPECIALTY,
+      hostAddress = "94.140.15.15",
+      pingPort = 443,
+      loadPercent = 17,
+      isDoubleHop = true,
+      isAntiMalware = true,
+      requiredTier = SubscriptionTier.FREE,
       suggestedDns = DnsResolverOption.ADGUARD
     )
   )

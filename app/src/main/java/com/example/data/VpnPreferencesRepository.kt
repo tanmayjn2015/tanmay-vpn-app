@@ -17,8 +17,10 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import com.example.model.AppDesignTheme
 import com.example.model.BillingCycle
 import com.example.model.DnsResolverOption
+import com.example.model.ServerRegion
 import com.example.model.SubscriptionTier
 import com.example.model.VpnProtocol
+import com.example.model.VpnServerNode
 import com.example.model.VpnSettingsState
 import java.io.IOException
 import java.util.WeakHashMap
@@ -26,6 +28,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private object VpnDataStoreHolder {
   private val lock = Any()
@@ -74,7 +78,20 @@ class VpnPreferencesRepository(private val context: Context) {
     val DESIGN_THEME = stringPreferencesKey("design_theme")
     val SUBSCRIPTION_TIER = stringPreferencesKey("subscription_tier")
     val BILLING_CYCLE = stringPreferencesKey("billing_cycle")
+    val ADMIN_NOTICE_BANNER = stringPreferencesKey("admin_notice_banner")
+    val ADMIN_PIN_ENABLED = booleanPreferencesKey("admin_pin_enabled")
+    val ADMIN_PIN_CODE = stringPreferencesKey("admin_pin_code")
+    val MAINTENANCE_LOCKDOWN = booleanPreferencesKey("maintenance_lockdown")
+    val CUSTOM_RELAYS_JSON = stringPreferencesKey("custom_relays_json")
   }
+
+  val customRelaysFlow: Flow<List<VpnServerNode>> = context.vpnDataStore.data
+    .catch { exception ->
+      if (exception is IOException) emit(emptyPreferences()) else throw exception
+    }
+    .map { prefs ->
+      decodeCustomRelays(prefs[Keys.CUSTOM_RELAYS_JSON].orEmpty())
+    }
 
   val settingsFlow: Flow<VpnSettingsState> = context.vpnDataStore.data
     .catch { exception ->
@@ -116,10 +133,14 @@ class VpnPreferencesRepository(private val context: Context) {
         } ?: AppDesignTheme.PREMIUM_NEON,
         subscriptionTier = prefs[Keys.SUBSCRIPTION_TIER]?.let { id ->
           SubscriptionTier.entries.firstOrNull { it.id == id }
-        } ?: SubscriptionTier.FREE,
+        } ?: SubscriptionTier.ULTRA,
         billingCycle = prefs[Keys.BILLING_CYCLE]?.let { id ->
           BillingCycle.entries.firstOrNull { it.id == id }
-        } ?: BillingCycle.MONTHLY
+        } ?: BillingCycle.MONTHLY,
+        adminNoticeBanner = prefs[Keys.ADMIN_NOTICE_BANNER] ?: "",
+        adminPinEnabled = prefs[Keys.ADMIN_PIN_ENABLED] ?: false,
+        adminPinCode = prefs[Keys.ADMIN_PIN_CODE]?.ifBlank { "0000" } ?: "0000",
+        maintenanceLockdown = prefs[Keys.MAINTENANCE_LOCKDOWN] ?: false
       )
     }
 
@@ -256,22 +277,107 @@ class VpnPreferencesRepository(private val context: Context) {
   suspend fun setSubscriptionTier(tier: SubscriptionTier) {
     safeEdit { prefs ->
       prefs[Keys.SUBSCRIPTION_TIER] = tier.id
-      if (tier == SubscriptionTier.FREE) {
-        val currentProto = prefs[Keys.PROTOCOL]?.let { n -> VpnProtocol.entries.firstOrNull { it.name == n } }
-        if (currentProto != null && !tier.includes(currentProto.requiredTier)) {
-          prefs[Keys.PROTOCOL] = VpnProtocol.DNS_SHIELD.name
-        }
-        val currentServerId = prefs[Keys.SELECTED_SERVER_ID] ?: "in-mum-01"
-        val currentNode = VpnServerCatalog.defaultNodes.firstOrNull { it.id == currentServerId }
-        if (currentNode != null && !tier.includes(currentNode.requiredTier)) {
-          prefs[Keys.SELECTED_SERVER_ID] = "in-mum-01"
-        }
-      }
     }
   }
 
   suspend fun setBillingCycle(cycle: BillingCycle) {
     safeEdit { it[Keys.BILLING_CYCLE] = cycle.id }
+  }
+
+  suspend fun setAdminNoticeBanner(banner: String) {
+    safeEdit { it[Keys.ADMIN_NOTICE_BANNER] = banner.trim() }
+  }
+
+  suspend fun setAdminPinLock(enabled: Boolean, pinCode: String) {
+    val cleanPin = pinCode.filter { it.isDigit() }.take(8).ifBlank { "0000" }
+    safeEdit {
+      it[Keys.ADMIN_PIN_ENABLED] = enabled
+      it[Keys.ADMIN_PIN_CODE] = cleanPin
+    }
+  }
+
+  suspend fun setMaintenanceLockdown(enabled: Boolean) {
+    safeEdit { it[Keys.MAINTENANCE_LOCKDOWN] = enabled }
+  }
+
+  suspend fun addCustomRelay(node: VpnServerNode) {
+    safeEdit { prefs ->
+      val current = decodeCustomRelays(prefs[Keys.CUSTOM_RELAYS_JSON].orEmpty())
+      val updated = (current.filterNot { it.id == node.id } + node)
+      prefs[Keys.CUSTOM_RELAYS_JSON] = encodeCustomRelays(updated)
+    }
+  }
+
+  suspend fun removeCustomRelay(nodeId: String) {
+    safeEdit { prefs ->
+      val current = decodeCustomRelays(prefs[Keys.CUSTOM_RELAYS_JSON].orEmpty())
+      val updated = current.filterNot { it.id == nodeId }
+      prefs[Keys.CUSTOM_RELAYS_JSON] = encodeCustomRelays(updated)
+    }
+  }
+
+  suspend fun resetAllToDefaults() {
+    safeEdit { prefs ->
+      prefs.clear()
+    }
+  }
+
+  private fun encodeCustomRelays(nodes: List<VpnServerNode>): String {
+    val arr = JSONArray()
+    nodes.forEach { n ->
+      arr.put(
+        JSONObject().apply {
+          put("id", n.id)
+          put("country", n.country)
+          put("city", n.city)
+          put("flagEmoji", n.flagEmoji)
+          put("region", n.region.name)
+          put("hostAddress", n.hostAddress)
+          put("pingPort", n.pingPort)
+          put("loadPercent", n.loadPercent)
+          put("isDoubleHop", n.isDoubleHop)
+          put("isAntiMalware", n.isAntiMalware)
+          put("isStreaming", n.isStreaming)
+          put("isGaming", n.isGaming)
+        }
+      )
+    }
+    return arr.toString()
+  }
+
+  private fun decodeCustomRelays(raw: String): List<VpnServerNode> {
+    if (raw.isBlank()) return emptyList()
+    return try {
+      val arr = JSONArray(raw)
+      val out = mutableListOf<VpnServerNode>()
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+        val region = ServerRegion.entries.firstOrNull { it.name == obj.optString("region") }
+          ?: ServerRegion.SPECIALTY
+        out.add(
+          VpnServerNode(
+            id = id,
+            country = obj.optString("country", "Custom"),
+            city = obj.optString("city", "Node"),
+            flagEmoji = obj.optString("flagEmoji", "🛡️"),
+            region = region,
+            hostAddress = obj.optString("hostAddress", "1.1.1.1"),
+            pingPort = obj.optInt("pingPort", 443),
+            loadPercent = obj.optInt("loadPercent", 12),
+            isDoubleHop = obj.optBoolean("isDoubleHop", false),
+            isAntiMalware = obj.optBoolean("isAntiMalware", true),
+            isStreaming = obj.optBoolean("isStreaming", false),
+            isGaming = obj.optBoolean("isGaming", false),
+            requiredTier = SubscriptionTier.FREE,
+            suggestedDns = DnsResolverOption.QUAD9
+          )
+        )
+      }
+      out
+    } catch (_: Exception) {
+      emptyList()
+    }
   }
 
   suspend fun applyCloudState(

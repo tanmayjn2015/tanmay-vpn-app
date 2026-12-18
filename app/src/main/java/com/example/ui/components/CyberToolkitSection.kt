@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.NetworkCheck
@@ -49,11 +52,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.DohLookupReport
 import com.example.model.HostStabilityReport
+import com.example.model.HttpSecurityHeaderReport
 import com.example.model.LanGatewayInfo
+import com.example.model.PassphraseAuditReport
 import com.example.model.PortScanReport
+import com.example.model.SubnetAnalysisReport
 import com.example.model.TlsCertReport
 import com.example.ui.theme.LocalVpnColors
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -70,13 +78,28 @@ fun CyberToolkitSection(
   onScanHostPorts: (String) -> Unit,
   onInspectTlsCertificate: (String) -> Unit,
   onRunHostStabilityProbe: (String) -> Unit,
-  onGeneratePassphrase: (Int, Boolean) -> Unit
+  onGeneratePassphrase: (Int, Boolean) -> Unit,
+  passphraseAudit: PassphraseAuditReport? = null,
+  onAuditCustomPassphrase: (String) -> Unit = {},
+  subnetReport: SubnetAnalysisReport? = null,
+  onAnalyzeSubnet: (String) -> Unit = {},
+  dohLookupReport: DohLookupReport? = null,
+  isLookingUpDoh: Boolean = false,
+  onRunDohLookup: (String, String) -> Unit = { _, _ -> },
+  httpHeaderReport: HttpSecurityHeaderReport? = null,
+  isAuditingHeaders: Boolean = false,
+  onInspectHttpHeaders: (String) -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
   val clipboardManager = LocalClipboardManager.current
   var portHostInput by remember { mutableStateOf("1.1.1.1") }
   var tlsHostInput by remember { mutableStateOf("cloudflare.com") }
   var stabilityHostInput by remember { mutableStateOf("1.1.1.1") }
+  var customAuditPasswordInput by remember { mutableStateOf("") }
+  var subnetInput by remember { mutableStateOf("10.8.0.0/24") }
+  var dohDomainInput by remember { mutableStateOf("cloudflare.com") }
+  var dohType by remember { mutableStateOf("A") }
+  var httpHeaderHostInput by remember { mutableStateOf("cloudflare.com") }
   var keyLength by remember { mutableIntStateOf(24) }
   var includeSymbols by remember { mutableStateOf(true) }
   var copiedNotice by remember { mutableStateOf(false) }
@@ -512,6 +535,321 @@ fun CyberToolkitSection(
             },
             label = { Text("Symbols") }
           )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          OutlinedTextField(
+            value = customAuditPasswordInput,
+            onValueChange = {
+              customAuditPasswordInput = it
+              onAuditCustomPassphrase(it)
+            },
+            placeholder = { Text("Test your own password entropy...") },
+            singleLine = true,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("password_audit_input"),
+            shape = MaterialTheme.shapes.small
+          )
+        }
+        if (passphraseAudit != null) {
+          val strengthColor = when (passphraseAudit.strengthLabel) {
+            "Fortress", "Strong" -> vpnColors.protectedGreen
+            "Fair" -> vpnColors.warningAmber
+            else -> vpnColors.dangerCrimson
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(
+            text = "Strength: ${passphraseAudit.strengthLabel} • ${String.format(Locale.US, "%.0f", passphraseAudit.entropyBits)} bits entropy (${passphraseAudit.length} chars)",
+            style = MaterialTheme.typography.labelMedium,
+            color = strengthColor,
+            modifier = Modifier.testTag("password_audit_result")
+          )
+          passphraseAudit.recommendations.firstOrNull()?.let { rec ->
+            Text(
+              text = rec,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+        }
+      }
+    }
+
+    // 6. IPv4 Subnet & CIDR Network Calculator
+    Card(
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.medium,
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+      Column(modifier = Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Rounded.Calculate,
+            contentDescription = null,
+            tint = vpnColors.telemetryCyan,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "IPv4 Subnet & CIDR Calculator",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground
+          )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = "Calculate usable IP range, subnet mask, wildcard mask, and RFC scope.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          OutlinedTextField(
+            value = subnetInput,
+            onValueChange = { subnetInput = it },
+            placeholder = { Text("10.8.0.0/24") },
+            singleLine = true,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("subnet_cidr_input"),
+            shape = MaterialTheme.shapes.small
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Button(
+            onClick = { onAnalyzeSubnet(subnetInput) },
+            enabled = subnetInput.isNotBlank(),
+            modifier = Modifier.testTag("analyze_subnet_button")
+          ) {
+            Text("Calculate")
+          }
+        }
+        if (subnetReport != null) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = vpnColors.telemetryCyanContainer.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.4f))
+          ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+              Text(
+                text = "${subnetReport.inputCidr} • ${subnetReport.scopeLabel}",
+                style = MaterialTheme.typography.titleSmall,
+                color = vpnColors.telemetryCyan
+              )
+              Text(
+                text = "Network: ${subnetReport.networkAddress} • Broadcast: ${subnetReport.broadcastAddress}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+              Text(
+                text = "Usable: ${subnetReport.firstUsableHost} - ${subnetReport.lastUsableHost} (${subnetReport.totalUsableHosts} hosts)",
+                style = MaterialTheme.typography.labelSmall,
+                color = vpnColors.protectedGreen
+              )
+              Text(
+                text = "Mask: ${subnetReport.subnetMask} • Wildcard: ${subnetReport.wildcardMask}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // 7. Live DoH JSON Record Lookup Tester
+    Card(
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.medium,
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+      Column(modifier = Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Rounded.Dns,
+            contentDescription = null,
+            tint = vpnColors.protectedGreen,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "Encrypted DoH DNS Record Lookup",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground
+          )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = "Query Cloudflare DoH JSON API for live A, AAAA, MX, or TXT records & DNSSEC state.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf("A", "AAAA", "MX", "TXT").forEach { record ->
+            FilterChip(
+              selected = dohType == record,
+              onClick = { dohType = record },
+              label = { Text(record) },
+              modifier = Modifier.testTag("doh_type_$record")
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          OutlinedTextField(
+            value = dohDomainInput,
+            onValueChange = { dohDomainInput = it },
+            placeholder = { Text("cloudflare.com") },
+            singleLine = true,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("doh_domain_input"),
+            shape = MaterialTheme.shapes.small
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Button(
+            onClick = { onRunDohLookup(dohDomainInput, dohType) },
+            enabled = !isLookingUpDoh && dohDomainInput.isNotBlank(),
+            modifier = Modifier.testTag("doh_lookup_button")
+          ) {
+            if (isLookingUpDoh) {
+              CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+              Text("Resolve")
+            }
+          }
+        }
+        if (dohLookupReport != null) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = vpnColors.protectedGreenContainer.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, vpnColors.protectedGreen.copy(alpha = 0.45f))
+          ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+              Text(
+                text = "${dohLookupReport.domain} (${dohLookupReport.recordType}) • ${dohLookupReport.lookupMs}ms • TTL ${dohLookupReport.ttlSeconds}s • DNSSEC=${if (dohLookupReport.dnssecValidated) "Verified" else "Unsigned"}",
+                style = MaterialTheme.typography.labelMedium,
+                color = vpnColors.protectedGreen
+              )
+              Spacer(modifier = Modifier.height(4.dp))
+              Text(
+                text = if (dohLookupReport.resolvedRecords.isEmpty()) "No records returned"
+                else dohLookupReport.resolvedRecords.joinToString("\n"),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // 8. HTTP Security Header Grade Auditor
+    Card(
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.medium,
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+      Column(modifier = Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Rounded.Http,
+            contentDescription = null,
+            tint = vpnColors.warningAmber,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "HTTP Security Header Grade Auditor",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground
+          )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = "Inspect HSTS, CSP, X-Frame-Options, X-Content-Type-Options & Referrer-Policy.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          OutlinedTextField(
+            value = httpHeaderHostInput,
+            onValueChange = { httpHeaderHostInput = it },
+            placeholder = { Text("cloudflare.com") },
+            singleLine = true,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("http_header_input"),
+            shape = MaterialTheme.shapes.small
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          OutlinedButton(
+            onClick = { onInspectHttpHeaders(httpHeaderHostInput) },
+            enabled = !isAuditingHeaders && httpHeaderHostInput.isNotBlank(),
+            modifier = Modifier.testTag("inspect_http_headers_button")
+          ) {
+            if (isAuditingHeaders) {
+              CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+              Text("Audit")
+            }
+          }
+        }
+        if (httpHeaderReport != null) {
+          val gradeColor = when (httpHeaderReport.grade) {
+            "A+", "A" -> vpnColors.protectedGreen
+            "B", "C" -> vpnColors.telemetryCyan
+            else -> vpnColors.warningAmber
+          }
+          Spacer(modifier = Modifier.height(10.dp))
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = gradeColor.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, gradeColor.copy(alpha = 0.45f))
+          ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+              Text(
+                text = "${httpHeaderReport.targetHost} • HTTP ${httpHeaderReport.statusCode} • Grade ${httpHeaderReport.grade}",
+                style = MaterialTheme.typography.titleSmall,
+                color = gradeColor
+              )
+              if (httpHeaderReport.presentHeaders.isNotEmpty()) {
+                Text(
+                  text = "Present: ${httpHeaderReport.presentHeaders.joinToString(", ")}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = vpnColors.protectedGreen
+                )
+              }
+              if (httpHeaderReport.missingHeaders.isNotEmpty()) {
+                Text(
+                  text = "Missing: ${httpHeaderReport.missingHeaders.joinToString(", ")}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
+          }
         }
       }
     }

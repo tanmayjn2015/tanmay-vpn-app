@@ -3,13 +3,17 @@ package com.example.data
 import com.example.model.DnsAction
 import com.example.model.DnsLogEntry
 import com.example.model.DnsResolverOption
+import com.example.model.DohLookupReport
 import com.example.model.DomainCheckResult
 import com.example.model.HostStabilityReport
+import com.example.model.HttpSecurityHeaderReport
 import com.example.model.NetworkSecurityAudit
+import com.example.model.PassphraseAuditReport
 import com.example.model.PortScanEntry
 import com.example.model.PortScanReport
 import com.example.model.PublicIpReport
 import com.example.model.SpeedBenchmarkResult
+import com.example.model.SubnetAnalysisReport
 import com.example.model.TlsCertReport
 import com.example.model.VpnConnectionState
 import com.example.model.VpnServerNode
@@ -26,8 +30,10 @@ import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.net.URLEncoder
 import javax.net.ssl.HttpsURLConnection
 import kotlin.math.abs
+import kotlin.math.log2
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -471,6 +477,273 @@ object CyberNetworkTools {
     }
     return String(chars)
   }
+
+  fun analyzeSubnetCidr(rawCidr: String): Result<SubnetAnalysisReport> {
+    val trimmed = rawCidr.trim()
+    if (trimmed.isBlank()) {
+      return Result.failure(IllegalArgumentException("Enter an IPv4 CIDR such as 192.168.1.0/24."))
+    }
+    val parts = trimmed.split("/")
+    if (parts.size > 2) {
+      return Result.failure(IllegalArgumentException("Invalid CIDR syntax. Example: 10.8.0.0/24"))
+    }
+    val ipPart = parts[0].trim()
+    val prefix = if (parts.size == 2) {
+      parts[1].trim().toIntOrNull()
+        ?: return Result.failure(IllegalArgumentException("Prefix length must be a number between 0 and 32."))
+    } else {
+      32
+    }
+    if (prefix !in 0..32) {
+      return Result.failure(IllegalArgumentException("Prefix length must be between /0 and /32."))
+    }
+
+    val octets = ipPart.split(".")
+    if (octets.size != 4) {
+      return Result.failure(IllegalArgumentException("Enter a valid 4-octet IPv4 address."))
+    }
+    var ipInt = 0L
+    for (o in octets) {
+      val v = o.toIntOrNull()
+        ?: return Result.failure(IllegalArgumentException("Invalid IPv4 octet: $o"))
+      if (v !in 0..255) {
+        return Result.failure(IllegalArgumentException("IPv4 octet out of range (0-255): $v"))
+      }
+      ipInt = (ipInt shl 8) or v.toLong()
+    }
+
+    val mask: Long = if (prefix == 0) 0L else (0xFFFFFFFFL shl (32 - prefix)) and 0xFFFFFFFFL
+    val wildcard: Long = mask.inv() and 0xFFFFFFFFL
+    val network = ipInt and mask
+    val broadcast = network or wildcard
+
+    val usableHosts: Long
+    val firstUsable: Long
+    val lastUsable: Long
+    when {
+      prefix == 32 -> {
+        usableHosts = 1L
+        firstUsable = network
+        lastUsable = network
+      }
+      prefix == 31 -> {
+        usableHosts = 2L
+        firstUsable = network
+        lastUsable = broadcast
+      }
+      else -> {
+        val total = 1L shl (32 - prefix)
+        usableHosts = (total - 2L).coerceAtLeast(0L)
+        firstUsable = network + 1L
+        lastUsable = broadcast - 1L
+      }
+    }
+
+    val firstOctet = (network shr 24) and 0xFFL
+    val secondOctet = (network shr 16) and 0xFFL
+    val scopeLabel = when {
+      firstOctet == 10L -> "Private RFC 1918 (Class A VPN/Enterprise)"
+      firstOctet == 172L && secondOctet in 16L..31L -> "Private RFC 1918 (Class B Internal)"
+      firstOctet == 192L && secondOctet == 168L -> "Private RFC 1918 (LAN / Router)"
+      firstOctet == 100L && secondOctet in 64L..127L -> "CGNAT Shared Space (RFC 6598)"
+      firstOctet == 127L -> "Loopback Host Range"
+      else -> "Public Routable IPv4 Block"
+    }
+
+    return Result.success(
+      SubnetAnalysisReport(
+        inputCidr = "$ipPart/$prefix",
+        networkAddress = formatIpv4Long(network),
+        broadcastAddress = formatIpv4Long(broadcast),
+        firstUsableHost = formatIpv4Long(firstUsable),
+        lastUsableHost = formatIpv4Long(lastUsable),
+        subnetMask = formatIpv4Long(mask),
+        wildcardMask = formatIpv4Long(wildcard),
+        totalUsableHosts = usableHosts,
+        scopeLabel = scopeLabel
+      )
+    )
+  }
+
+  private fun formatIpv4Long(addr: Long): String {
+    return "${(addr shr 24) and 0xFF}.${(addr shr 16) and 0xFF}.${(addr shr 8) and 0xFF}.${addr and 0xFF}"
+  }
+
+  fun auditPassphraseStrength(passphrase: String): PassphraseAuditReport {
+    if (passphrase.isEmpty()) {
+      return PassphraseAuditReport(
+        length = 0,
+        entropyBits = 0.0,
+        strengthLabel = "Empty",
+        hasUpper = false,
+        hasLower = false,
+        hasDigit = false,
+        hasSymbol = false,
+        recommendations = listOf("Enter a password or generate a 24-char cryptographic key.")
+      )
+    }
+
+    val hasUpper = passphrase.any { it.isUpperCase() }
+    val hasLower = passphrase.any { it.isLowerCase() }
+    val hasDigit = passphrase.any { it.isDigit() }
+    val hasSymbol = passphrase.any { !it.isLetterOrDigit() }
+
+    var pool = 0
+    if (hasUpper) pool += 26
+    if (hasLower) pool += 26
+    if (hasDigit) pool += 10
+    if (hasSymbol) pool += 32
+    val effectivePool = pool.coerceAtLeast(1)
+    val entropyBits = passphrase.length * log2(effectivePool.toDouble())
+
+    val strengthLabel = when {
+      entropyBits < 40.0 || passphrase.length < 8 -> "Weak"
+      entropyBits < 65.0 -> "Fair"
+      entropyBits < 95.0 -> "Strong"
+      else -> "Fortress"
+    }
+
+    val recs = mutableListOf<String>()
+    if (passphrase.length < 14) recs.add("Increase length to at least 14 characters.")
+    if (!hasUpper) recs.add("Add uppercase letters.")
+    if (!hasLower) recs.add("Add lowercase letters.")
+    if (!hasDigit) recs.add("Add numbers.")
+    if (!hasSymbol) recs.add("Add special symbols (!@#$) for maximum brute-force resistance.")
+    if (recs.isEmpty()) recs.add("High-entropy key suitable for VPN & password vaults.")
+
+    return PassphraseAuditReport(
+      length = passphrase.length,
+      entropyBits = entropyBits,
+      strengthLabel = strengthLabel,
+      hasUpper = hasUpper,
+      hasLower = hasLower,
+      hasDigit = hasDigit,
+      hasSymbol = hasSymbol,
+      recommendations = recs
+    )
+  }
+
+  suspend fun performDohLookup(
+    rawDomain: String,
+    type: String = "A"
+  ): Result<DohLookupReport> = withContext(Dispatchers.IO) {
+    val cleanHost = sanitizeHostInput(rawDomain)
+      ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid hostname (e.g. cloudflare.com)."))
+    if (!cleanHost.contains(".")) {
+      return@withContext Result.failure(IllegalArgumentException("Enter a fully qualified domain name."))
+    }
+    var conn: HttpURLConnection? = null
+    return@withContext try {
+      val cleanType = type.uppercase(Locale.US).ifBlank { "A" }
+      val encodedName = URLEncoder.encode(cleanHost, "UTF-8")
+      val endpoint = "https://cloudflare-dns.com/dns-query?name=$encodedName&type=$cleanType"
+      val startNs = System.nanoTime()
+      conn = (URL(endpoint).openConnection() as? HttpURLConnection)
+        ?: return@withContext Result.failure(IllegalStateException("HTTPS client unavailable"))
+      conn.requestMethod = "GET"
+      conn.connectTimeout = 3500
+      conn.readTimeout = 3500
+      conn.setRequestProperty("Accept", "application/dns-json")
+      val code = conn.responseCode
+      if (code !in 200..299) {
+        return@withContext Result.failure(IllegalStateException("DoH resolver returned HTTP $code"))
+      }
+      val text = conn.inputStream.bufferedReader().use { it.readText() }
+      val lookupMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
+      val json = JSONObject(text)
+      val adValidated = json.optBoolean("AD", false)
+      val answers = json.optJSONArray("Answer")
+      val records = mutableListOf<String>()
+      var minTtl = 0
+      if (answers != null) {
+        for (i in 0 until answers.length()) {
+          val item = answers.optJSONObject(i) ?: continue
+          val data = item.optString("data").trim()
+          val ttl = item.optInt("TTL", 0)
+          if (data.isNotBlank()) {
+            records.add(data)
+            if (minTtl == 0 || (ttl in 1 until minTtl)) {
+              minTtl = ttl
+            }
+          }
+        }
+      }
+      Result.success(
+        DohLookupReport(
+          domain = cleanHost,
+          recordType = cleanType,
+          resolvedRecords = records.distinct().take(6),
+          ttlSeconds = minTtl,
+          lookupMs = lookupMs,
+          dnssecValidated = adValidated
+        )
+      )
+    } catch (e: Exception) {
+      Result.failure(e)
+    } finally {
+      conn?.disconnect()
+    }
+  }
+
+  suspend fun inspectHttpSecurityHeaders(rawHost: String): Result<HttpSecurityHeaderReport> =
+    withContext(Dispatchers.IO) {
+      val cleanHost = sanitizeHostInput(rawHost)
+        ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid HTTPS host."))
+      var conn: HttpsURLConnection? = null
+      return@withContext try {
+        conn = (URL("https://$cleanHost").openConnection() as? HttpsURLConnection)
+          ?: return@withContext Result.failure(IllegalStateException("HTTPS client unavailable"))
+        conn.requestMethod = "HEAD"
+        conn.instanceFollowRedirects = true
+        conn.connectTimeout = 3500
+        conn.readTimeout = 3500
+        val statusCode = conn.responseCode
+
+        val expectedHeaders = listOf(
+          "Strict-Transport-Security",
+          "Content-Security-Policy",
+          "X-Frame-Options",
+          "X-Content-Type-Options",
+          "Referrer-Policy",
+          "Permissions-Policy"
+        )
+        val present = mutableListOf<String>()
+        val missing = mutableListOf<String>()
+        val lowerHeaderKeys = conn.headerFields.keys.filterNotNull().map { it.lowercase(Locale.US) }.toSet()
+
+        expectedHeaders.forEach { header ->
+          if (lowerHeaderKeys.contains(header.lowercase(Locale.US))) {
+            present.add(header)
+          } else {
+            missing.add(header)
+          }
+        }
+
+        val grade = when (present.size) {
+          6 -> "A+"
+          5 -> "A"
+          4 -> "B"
+          3 -> "C"
+          2 -> "D"
+          else -> "F"
+        }
+
+        Result.success(
+          HttpSecurityHeaderReport(
+            targetHost = cleanHost,
+            statusCode = statusCode,
+            presentHeaders = present,
+            missingHeaders = missing,
+            grade = grade,
+            checkedAtMs = System.currentTimeMillis()
+          )
+        )
+      } catch (e: Exception) {
+        Result.failure(e)
+      } finally {
+        conn?.disconnect()
+      }
+    }
 
   private fun sanitizeHostInput(raw: String): String? {
     val clean = raw.trim()
