@@ -27,12 +27,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -79,7 +77,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.auth.DeviceAdminSecurity
 import com.example.firebase.CloudSecurityAudit
 import com.example.firebase.CloudSpeedBenchmark
 import com.example.firebase.UiState
@@ -89,7 +86,6 @@ import com.example.model.SpeedBenchmarkResult
 import com.example.model.VpnConnectionState
 import com.example.model.VpnProtocol
 import com.example.ui.VpnViewModel
-import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.MusicPlayerScreen
 import com.example.ui.screens.SecurityCenterScreen
 import com.example.ui.screens.ServersScreen
@@ -101,7 +97,6 @@ const val ROUTE_SHIELD = "shield"
 const val ROUTE_SERVERS = "servers"
 const val ROUTE_SECURITY = "security"
 const val ROUTE_APPS = "apps"
-const val ROUTE_ADMIN = "admin"
 const val ROUTE_MUSIC = "music"
 
 data class NavTab(
@@ -115,13 +110,7 @@ private val navTabs = listOf(
   NavTab(ROUTE_SHIELD, R.string.nav_shield, Icons.Rounded.Shield, Icons.Outlined.Shield),
   NavTab(ROUTE_SERVERS, R.string.nav_nodes, Icons.Rounded.Public, Icons.Outlined.Public),
   NavTab(ROUTE_SECURITY, R.string.nav_security, Icons.Rounded.Security, Icons.Outlined.Security),
-  NavTab(ROUTE_APPS, R.string.nav_apps, Icons.Rounded.Apps, Icons.Outlined.Apps),
-  NavTab(
-    ROUTE_ADMIN,
-    R.string.nav_admin,
-    Icons.Rounded.AdminPanelSettings,
-    Icons.Outlined.AdminPanelSettings
-  )
+  NavTab(ROUTE_APPS, R.string.nav_apps, Icons.Rounded.Apps, Icons.Outlined.Apps)
 )
 
 private tailrec fun Context?.findActivity(): Activity? = when (this) {
@@ -198,48 +187,11 @@ fun VpnWorkspaceContent(
   val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
   val dnsLatencies by viewModel.dnsLatencies.collectAsStateWithLifecycle()
   val isProbingDns by viewModel.isProbingDns.collectAsStateWithLifecycle()
-  val customRelays by viewModel.customRelays.collectAsStateWithLifecycle()
-  val isAdminEmailAuthorized by viewModel.isAdminEmailAuthorized.collectAsStateWithLifecycle()
-  val isAdminSessionUnlocked by viewModel.isAdminSessionUnlocked.collectAsStateWithLifecycle()
-  val currentDeviceInfo by viewModel.currentDeviceInfo.collectAsStateWithLifecycle()
-  val adminAuthError by viewModel.adminAuthError.collectAsStateWithLifecycle()
-  val adminAuditLog by viewModel.adminAuditLog.collectAsStateWithLifecycle()
   val musicState by viewModel.musicState.collectAsStateWithLifecycle()
   val autoPilotState by viewModel.autoPilotState.collectAsStateWithLifecycle()
-  val wireGuardConfigTemplate = remember(selectedServer, settings) {
-    viewModel.buildSelectedWireGuardConfig()
-  }
-  val adminPolicyJsonBackup = remember(
-    settings,
-    customRelays,
-    userEmail,
-    currentDeviceInfo
-  ) {
-    viewModel.buildAdminPolicyJsonBackup()
-  }
-
-  val canShowAdminTab = remember(userEmail, isCloudEnabled) {
-    DeviceAdminSecurity.isAuthorizedAdminEmail(userEmail, isCloudEnabled)
-  }
-  val visibleNavTabs = remember(canShowAdminTab) {
-    if (canShowAdminTab) navTabs else navTabs.filterNot { it.route == ROUTE_ADMIN }
-  }
 
   LaunchedEffect(userEmail, isCloudEnabled) {
     viewModel.updateSignedInGoogleAccount(userEmail, isCloudEnabled)
-  }
-
-  LaunchedEffect(canShowAdminTab, currentRoute) {
-    if (currentRoute == ROUTE_ADMIN && !canShowAdminTab) {
-      navController.navigate(ROUTE_SHIELD) {
-        popUpTo(navController.graph.findStartDestination().id) {
-          saveState = true
-        }
-        launchSingleTop = true
-      }
-    } else if (currentRoute == ROUTE_ADMIN) {
-      viewModel.refreshCurrentDeviceInfo()
-    }
   }
 
   val vpnPermissionLauncher = rememberLauncherForActivityResult(
@@ -385,7 +337,7 @@ fun VpnWorkspaceContent(
               containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
               windowInsets = WindowInsets.navigationBars
             ) {
-              visibleNavTabs.forEach { tab ->
+              navTabs.forEach { tab ->
                 val selected = currentRoute == tab.route
                 val label = stringResource(id = tab.labelRes)
                 NavigationBarItem(
@@ -429,7 +381,7 @@ fun VpnWorkspaceContent(
           NavigationRail(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
           ) {
-            visibleNavTabs.forEach { tab ->
+            navTabs.forEach { tab ->
               val selected = currentRoute == tab.route
               val label = stringResource(id = tab.labelRes)
               NavigationRailItem(
@@ -508,9 +460,7 @@ fun VpnWorkspaceContent(
                   val nextIdx = (themes.indexOf(settings.designTheme) + 1) % themes.size
                   viewModel.setDesignTheme(themes[nextIdx])
                 },
-                onOpenPlans = {
-                  if (canShowAdminTab) navigateToTab(ROUTE_ADMIN) else navigateToTab(ROUTE_SECURITY)
-                },
+                onOpenPlans = { navigateToTab(ROUTE_SECURITY) },
                 onRepairWifi = viewModel::repairWifiTunnel,
                 onOpenSystemVpnSettings = { openSystemVpnSettings() },
                 localModeBanner = localModeBanner,
@@ -695,64 +645,6 @@ fun VpnWorkspaceContent(
                 isLocalOnlyMode = !isCloudEnabled,
                 onClearAllBypasses = viewModel::clearAllBypassedApps
               )
-            }
-
-            composable(ROUTE_ADMIN) {
-              if (!canShowAdminTab) {
-                Box(modifier = Modifier.fillMaxSize())
-              } else {
-                AdminPanelScreen(
-                  settings = settings,
-                  connectionState = connectionState,
-                  telemetry = telemetry,
-                  networkAudit = networkAudit,
-                  totalServerCount = servers.size,
-                  customRelays = customRelays,
-                  deviceInfo = currentDeviceInfo,
-                  isAdminUnlocked = isAdminSessionUnlocked,
-                  adminAuthError = adminAuthError,
-                  adminAuditLog = adminAuditLog,
-                  wireGuardConfigTemplate = wireGuardConfigTemplate,
-                  onRegisterAdminOnThisDevice = viewModel::registerAdminOnThisDevice,
-                  onVerifyPin = viewModel::verifyAdminPin,
-                  onLockAdmin = viewModel::lockAdminSession,
-                  onUpdateAdminPin = viewModel::updateAdminPin,
-                  onSetAdminOnlyThisDevice = viewModel::setAdminOnlyThisDevice,
-                  onRebindDevice = viewModel::rebindAdminToCurrentDevice,
-                  onSetAdminNoticeBanner = viewModel::setAdminNoticeBanner,
-                  onSetMaintenanceLockdown = viewModel::setMaintenanceLockdown,
-                  onAddCustomRelay = { country, city, host, doubleHop ->
-                    viewModel.addCustomServerNode(
-                      country = country,
-                      city = city,
-                      hostAddress = host,
-                      isDoubleHop = doubleHop
-                    )
-                  },
-                  onRemoveCustomRelay = viewModel::removeCustomServerNode,
-                  onEnableEnterpriseLockdown = viewModel::enableEnterpriseLockdown,
-                  onInstallAllStarterPacks = viewModel::installAllStarterPacks,
-                  onImportBulkDomains = viewModel::importBulkBlockedDomains,
-                  onSimulateThreatProbe = viewModel::simulateDnsThreatProbe,
-                  onForceDisconnectVpn = viewModel::disconnectVpn,
-                  onClearAllBypasses = viewModel::clearAllBypassedApps,
-                  onClearDnsLogs = viewModel::clearDnsLogs,
-                  onShareDiagnosticReport = { shareReport() },
-                  onResetAllSettings = viewModel::resetAllSettingsToDefault,
-                  signedInEmail = userEmail,
-                  isFirebaseGoogleSignedIn = isCloudEnabled,
-                  isAdminEmailAuthorized = isAdminEmailAuthorized,
-                  adminPolicyJsonBackup = adminPolicyJsonBackup,
-                  onSwitchGoogleAccount = {
-                    if (connectionState == VpnConnectionState.CONNECTED ||
-                      connectionState == VpnConnectionState.CONNECTING
-                    ) {
-                      viewModel.disconnectVpn()
-                    }
-                    onSignOut()
-                  }
-                )
-              }
             }
 
             composable(ROUTE_MUSIC) {

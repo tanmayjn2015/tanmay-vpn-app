@@ -83,7 +83,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.auth.DeviceAdminSecurity
 import com.example.automation.AutoPilotProfile
 import com.example.automation.AutoPilotUiState
 import com.example.model.DnsAction
@@ -287,16 +286,8 @@ fun ShieldDashboardScreen(
                 modifier = Modifier.size(18.dp)
               )
               Spacer(modifier = Modifier.width(10.dp))
-              val isOwnerAdmin = DeviceAdminSecurity.isAuthorizedAdminEmail(
-                userEmail,
-                isFirebaseGoogleSignedIn
-              )
               Text(
-                text = if (isOwnerAdmin) {
-                  "Maintenance Lockdown is enabled by Admin. Tap to manage in Admin Console."
-                } else {
-                  "Maintenance Lockdown is active. Tap to view security status."
-                },
+                text = "Maintenance Lockdown is active. Tap to view security status.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onBackground
               )
@@ -413,14 +404,10 @@ fun ShieldDashboardScreen(
                       color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (userEmail.isNotBlank()) {
-                      val isOwnerAdmin = DeviceAdminSecurity.isAuthorizedAdminEmail(
-                        userEmail,
-                        isFirebaseGoogleSignedIn
-                      )
                       Text(
-                        text = if (isOwnerAdmin) "Google: $userEmail • ADMIN" else userEmail,
+                        text = userEmail,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isOwnerAdmin) vpnColors.protectedGreen else vpnColors.telemetryCyan,
+                        color = vpnColors.telemetryCyan,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("dashboard_google_account_label")

@@ -306,12 +306,15 @@ class FullAppCujTest {
     composeTestRule.onNodeWithTag("quick_mode_DOUBLE_HOP").performClick()
     waitForCondition { viewModel.selectedServer.value.isDoubleHop }
 
-    // Apps tab shows ADMIN OWNER badge
+    // Apps tab confirms no ADMIN OWNER badge exists
     composeTestRule.onNodeWithTag("nav_tab_apps").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("settings_admin_owner_badge").assertIsDisplayed()
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("settings_admin_owner_badge")
+        .fetchSemanticsNodes().isEmpty()
+    )
 
-    // Security tab: test new URL Phishing Safety Analyzer & Hash Digest Studio
+    // Security tab: test URL Phishing Safety Analyzer & Hash Digest Studio
     composeTestRule.onNodeWithTag("nav_tab_security").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("security_center_list")
@@ -329,72 +332,15 @@ class FullAppCujTest {
       .performScrollToNode(hasTestTag("hash_studio_result_card"))
     composeTestRule.onNodeWithTag("hash_studio_result_card").assertIsDisplayed()
 
-    // Admin Tab: First-run claim on this device -> JSON backup -> broadcast -> lock -> wrong PIN -> login -> foreign device lock
-    composeTestRule.onNodeWithTag("nav_tab_admin").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("admin_first_run_setup_card"))
-    composeTestRule.onNodeWithTag("admin_first_run_setup_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("admin_setup_pin_input"))
-    composeTestRule.onNodeWithTag("admin_setup_pin_input").performTextInput("8524")
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("admin_setup_confirm_pin_input"))
-    composeTestRule.onNodeWithTag("admin_setup_confirm_pin_input").performTextInput("8524")
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("admin_claim_device_btn"))
-    composeTestRule.onNodeWithTag("admin_claim_device_btn").performClick()
-    waitForCondition {
-      viewModel.settings.value.adminRegistered && viewModel.isAdminSessionUnlocked.value
-    }
-
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("admin_export_json_backup_btn"))
-    composeTestRule.onNodeWithTag("admin_export_json_backup_btn").performClick()
-
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("admin_banner_input"))
-    composeTestRule.onNodeWithTag("admin_banner_input").performTextInput("Zero-Log Guard Online")
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("save_admin_banner_btn"))
-    composeTestRule.onNodeWithTag("save_admin_banner_btn").performClick()
-    waitForCondition {
-      viewModel.settings.value.adminNoticeBanner == "Zero-Log Guard Online"
-    }
-
-    composeTestRule.onNodeWithTag("nav_tab_shield").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("shield_dashboard_list")
-      .performScrollToNode(hasTestTag("admin_broadcast_banner"))
-    composeTestRule.onNodeWithTag("admin_broadcast_banner").assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("nav_tab_admin").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("lock_admin_now_btn"))
-    composeTestRule.onNodeWithTag("lock_admin_now_btn").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("admin_login_card").assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("admin_unlock_pin_input"))
-    composeTestRule.onNodeWithTag("admin_unlock_pin_input").performTextInput("9999")
-    composeTestRule.onNodeWithTag("admin_unlock_button").performClick()
-    composeTestRule.waitForIdle()
-    assertFalse(viewModel.isAdminSessionUnlocked.value)
-
-    composeTestRule.onNodeWithTag("admin_unlock_pin_input").performTextReplacement("8524")
-    composeTestRule.onNodeWithTag("admin_unlock_button").performClick()
-    composeTestRule.waitForIdle()
-    assertTrue(viewModel.isAdminSessionUnlocked.value)
-
-    ShadowBuild.setModel("FOREIGN-UNAUTHORIZED-DEVICE")
-    viewModel.refreshCurrentDeviceInfo()
-    composeTestRule.waitForIdle()
-    assertFalse(viewModel.isAdminSessionUnlocked.value)
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("admin_unauthorized_device_card"))
-    composeTestRule.onNodeWithTag("admin_unauthorized_device_card").assertIsDisplayed()
+    // Admin and Owner panels are permanently removed even for tanmayjn2015@gmail.com
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("nav_tab_admin")
+        .fetchSemanticsNodes().isEmpty()
+    )
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("nav_rail_admin")
+        .fetchSemanticsNodes().isEmpty()
+    )
   }
 
   @Test

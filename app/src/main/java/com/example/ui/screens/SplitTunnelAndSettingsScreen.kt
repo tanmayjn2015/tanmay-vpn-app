@@ -55,7 +55,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.auth.DeviceAdminSecurity
 import com.example.model.AppDesignTheme
 import com.example.model.InstalledAppInfo
 import com.example.model.VpnSettingsState
@@ -153,38 +152,17 @@ fun SplitTunnelAndSettingsScreen(
                   )
                 }
               }
-              val isOwnerAdmin = DeviceAdminSecurity.isAuthorizedAdminEmail(userEmail, !isLocalOnlyMode)
-              Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = vpnColors.protectedGreenContainer,
+                border = BorderStroke(1.dp, vpnColors.protectedGreen.copy(alpha = 0.5f))
               ) {
-                Surface(
-                  shape = RoundedCornerShape(6.dp),
-                  color = vpnColors.protectedGreenContainer,
-                  border = BorderStroke(1.dp, vpnColors.protectedGreen.copy(alpha = 0.5f))
-                ) {
-                  Text(
-                    text = "ALL FREE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = vpnColors.protectedGreen,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                  )
-                }
-                if (isOwnerAdmin) {
-                  Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = vpnColors.telemetryCyanContainer,
-                    border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("settings_admin_owner_badge")
-                  ) {
-                    Text(
-                      text = "ADMIN OWNER",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = vpnColors.telemetryCyan,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                  }
-                }
+                Text(
+                  text = "ALL FREE",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = vpnColors.protectedGreen,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
               }
             }
 

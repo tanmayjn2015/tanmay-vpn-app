@@ -166,7 +166,7 @@ fun AuthScreen(
           )
           Spacer(modifier = Modifier.height(6.dp))
           Text(
-            text = "Sign in with your Google account via Firebase to sync your free VPN servers, custom DNS blocklists, Wi-Fi audits, and owner Admin Console access.",
+            text = "Sign in with your Google account via Firebase to sync your free VPN servers, custom DNS blocklists, and Wi-Fi security audits across devices.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -176,14 +176,14 @@ fun AuthScreen(
           AuthFeatureBullet(
             icon = Icons.Rounded.CloudSync,
             title = "100% Free VPN & Firestore Sync",
-            subtitle = "All global WireGuard nodes, 10 threat shields & cyber tools synced free",
+            subtitle = "All global WireGuard nodes, 10 threat shields & 27 cyber tools synced free",
             tint = vpnColors.telemetryCyan
           )
           Spacer(modifier = Modifier.height(10.dp))
           AuthFeatureBullet(
             icon = Icons.Rounded.VerifiedUser,
-            title = "Owner Admin Guard",
-            subtitle = "Admin Control unlocks only for tanmayjn2015@gmail.com on this authorized device",
+            title = "Private Zero-Log Protection",
+            subtitle = "Encrypted DNS-over-HTTPS, Kill Switch & Wi-Fi threat guard on every network",
             tint = vpnColors.protectedGreen
           )
           Spacer(modifier = Modifier.height(10.dp))
@@ -200,7 +200,8 @@ fun AuthScreen(
             Surface(
               modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 12.dp),
+                .padding(bottom = 12.dp)
+                .testTag("auth_error_banner"),
               shape = RoundedCornerShape(12.dp),
               color = vpnColors.dangerCrimsonContainer.copy(alpha = 0.78f),
               border = BorderStroke(1.dp, vpnColors.dangerCrimson.copy(alpha = 0.6f))

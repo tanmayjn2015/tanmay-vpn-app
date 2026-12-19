@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">TANMAY VPN APP</string>
-    <string name="app_tagline">100% Free • Private • Admin Guard</string>
+    <string name="app_tagline">100% Free • Private • Zero-Log VPN</string>
     <string name="vpn_channel_name">TANMAY VPN Tunnel Status</string>
     <string name="vpn_channel_description">Persistent status notification while the encrypted VPN &amp; DNS security tunnel is active.</string>
     <string name="vpn_notif_title_connected">TANMAY VPN Active</string>
@@ -9,6 +9,5 @@
     <string name="nav_nodes">Servers</string>
     <string name="nav_security">Security</string>
     <string name="nav_apps">Apps</string>
-    <string name="nav_admin">Admin</string>
     <string name="nav_music">Music</string>
 </resources>

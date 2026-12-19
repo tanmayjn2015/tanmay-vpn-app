@@ -126,6 +126,11 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          KEY_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | awk '/SHA1:/ {print $2; exit}')
+          echo "Signing keystore SHA-1: ${KEY_SHA1:-unknown}"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            echo "- Signing keystore SHA-1: \`${KEY_SHA1:-unknown}\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Clean stale duplicate drawable if present
         run: rm -f app/src/main/res/drawable/ic_vpn_logo_fg.jpg
