@@ -171,6 +171,7 @@ class FullAppCujTest {
     composeTestRule.onNodeWithTag("nav_tab_apps").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Local Device Storage Mode").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("local_mode_google_login_note").assertIsDisplayed()
     assertTrue(
       composeTestRule.onAllNodesWithTag("sign_out_button")
         .fetchSemanticsNodes().isEmpty()
@@ -190,12 +191,17 @@ class FullAppCujTest {
     assertEquals(1280, viewModel.settings.value.mtuSize)
     assertFalse(signedOutCalled)
 
-    // 5. Admin Tab in Local Mode: strictly blocked until Firebase Google Account tanmayjn2015@gmail.com signs in
-    composeTestRule.onNodeWithTag("nav_tab_admin").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("admin_unauthorized_email_card").assertIsDisplayed()
+    // 5. Admin Tab is completely hidden for regular/local users
+    composeTestRule.onNodeWithTag("nav_tab_shield").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_tab_servers").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_tab_security").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_tab_apps").assertIsDisplayed()
     assertTrue(
-      composeTestRule.onAllNodesWithTag("admin_first_run_setup_card")
+      composeTestRule.onAllNodesWithTag("nav_tab_admin")
+        .fetchSemanticsNodes().isEmpty()
+    )
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("nav_rail_admin")
         .fetchSemanticsNodes().isEmpty()
     )
   }
@@ -250,13 +256,16 @@ class FullAppCujTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Firebase Google Synced").assertIsDisplayed()
 
-    // Admin tab blocks non-admin Google email and lets user switch account via Sign Out
-    composeTestRule.onNodeWithTag("nav_tab_admin").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("admin_unauthorized_email_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("admin_panel_list")
-      .performScrollToNode(hasTestTag("admin_switch_google_account_btn"))
-    composeTestRule.onNodeWithTag("admin_switch_google_account_btn").performClick()
+    // Admin tab is strictly hidden for non-admin Google accounts; user signs out from Apps tab
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("nav_tab_admin")
+        .fetchSemanticsNodes().isEmpty()
+    )
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("nav_rail_admin")
+        .fetchSemanticsNodes().isEmpty()
+    )
+    composeTestRule.onNodeWithTag("sign_out_button").performClick()
     composeTestRule.waitForIdle()
     assertTrue(signOutTriggered)
   }
@@ -323,6 +332,8 @@ class FullAppCujTest {
     // Admin Tab: First-run claim on this device -> JSON backup -> broadcast -> lock -> wrong PIN -> login -> foreign device lock
     composeTestRule.onNodeWithTag("nav_tab_admin").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_panel_list")
+      .performScrollToNode(hasTestTag("admin_first_run_setup_card"))
     composeTestRule.onNodeWithTag("admin_first_run_setup_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("admin_panel_list")
       .performScrollToNode(hasTestTag("admin_setup_pin_input"))

@@ -287,8 +287,16 @@ fun ShieldDashboardScreen(
                 modifier = Modifier.size(18.dp)
               )
               Spacer(modifier = Modifier.width(10.dp))
+              val isOwnerAdmin = DeviceAdminSecurity.isAuthorizedAdminEmail(
+                userEmail,
+                isFirebaseGoogleSignedIn
+              )
               Text(
-                text = "Maintenance Lockdown is enabled by Admin. Tap to manage in Admin Console.",
+                text = if (isOwnerAdmin) {
+                  "Maintenance Lockdown is enabled by Admin. Tap to manage in Admin Console."
+                } else {
+                  "Maintenance Lockdown is active. Tap to view security status."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onBackground
               )

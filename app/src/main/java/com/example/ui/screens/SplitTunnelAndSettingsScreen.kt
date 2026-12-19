@@ -254,6 +254,16 @@ fun SplitTunnelAndSettingsScreen(
                 }
               }
             }
+
+            if (isLocalOnlyMode) {
+              Spacer(modifier = Modifier.height(8.dp))
+              Text(
+                text = "Google Account Sign-In is disabled in standalone local builds. Bundle google-services.json to enable Google login and cloud sync.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("local_mode_google_login_note")
+              )
+            }
           }
         }
       }

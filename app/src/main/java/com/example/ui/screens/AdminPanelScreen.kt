@@ -210,36 +210,38 @@ fun AdminPanelScreen(
           Column(modifier = Modifier.padding(18.dp)) {
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Icon(
-                  imageVector = Icons.Rounded.AdminPanelSettings,
-                  contentDescription = "Admin Control Center",
-                  tint = vpnColors.telemetryCyan,
-                  modifier = Modifier.size(28.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                  Text(
-                    text = "TANMAY Admin Control",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                  )
-                  Text(
-                    text = "This-Device-Only Cryptographic Guard • 100% Free",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = vpnColors.protectedGreen
-                  )
-                }
-              }
-              StatusPillBadge(
-                text = statusLabel,
-                accentColor = statusAccent,
-                containerColor = statusContainer
+              Icon(
+                imageVector = Icons.Rounded.AdminPanelSettings,
+                contentDescription = "Admin Control Center",
+                tint = vpnColors.telemetryCyan,
+                modifier = Modifier.size(28.dp)
               )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "TANMAY Admin Control",
+                  style = MaterialTheme.typography.headlineSmall,
+                  color = MaterialTheme.colorScheme.onBackground,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                  text = "This-Device-Only Cryptographic Guard • 100% Free",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = vpnColors.protectedGreen,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
             }
+            Spacer(modifier = Modifier.height(10.dp))
+            StatusPillBadge(
+              text = statusLabel,
+              accentColor = statusAccent,
+              containerColor = statusContainer
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -376,7 +378,7 @@ fun AdminPanelScreen(
                     text = if (isFirebaseGoogleSignedIn && signedInEmail.isNotBlank()) {
                       "Current Signed-In Google Account: $signedInEmail"
                     } else {
-                      "Current Status: Not signed in with Firebase Google Login"
+                      "Current Status: Firebase Google Sign-In is unavailable in standalone local builds (add google-services.json)"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = vpnColors.dangerCrimson

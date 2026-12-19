@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -78,6 +79,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.auth.DeviceAdminSecurity
 import com.example.firebase.CloudSecurityAudit
 import com.example.firebase.CloudSpeedBenchmark
 import com.example.firebase.UiState
@@ -216,12 +218,26 @@ fun VpnWorkspaceContent(
     viewModel.buildAdminPolicyJsonBackup()
   }
 
+  val canShowAdminTab = remember(userEmail, isCloudEnabled) {
+    DeviceAdminSecurity.isAuthorizedAdminEmail(userEmail, isCloudEnabled)
+  }
+  val visibleNavTabs = remember(canShowAdminTab) {
+    if (canShowAdminTab) navTabs else navTabs.filterNot { it.route == ROUTE_ADMIN }
+  }
+
   LaunchedEffect(userEmail, isCloudEnabled) {
     viewModel.updateSignedInGoogleAccount(userEmail, isCloudEnabled)
   }
 
-  LaunchedEffect(currentRoute) {
-    if (currentRoute == ROUTE_ADMIN) {
+  LaunchedEffect(canShowAdminTab, currentRoute) {
+    if (currentRoute == ROUTE_ADMIN && !canShowAdminTab) {
+      navController.navigate(ROUTE_SHIELD) {
+        popUpTo(navController.graph.findStartDestination().id) {
+          saveState = true
+        }
+        launchSingleTop = true
+      }
+    } else if (currentRoute == ROUTE_ADMIN) {
       viewModel.refreshCurrentDeviceInfo()
     }
   }
@@ -369,7 +385,7 @@ fun VpnWorkspaceContent(
               containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
               windowInsets = WindowInsets.navigationBars
             ) {
-              navTabs.forEach { tab ->
+              visibleNavTabs.forEach { tab ->
                 val selected = currentRoute == tab.route
                 val label = stringResource(id = tab.labelRes)
                 NavigationBarItem(
@@ -381,7 +397,14 @@ fun VpnWorkspaceContent(
                       contentDescription = label
                     )
                   },
-                  label = { Text(label) },
+                  label = {
+                    Text(
+                      text = label,
+                      maxLines = 1,
+                      softWrap = false,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  },
                   modifier = Modifier.testTag("nav_tab_${tab.route}"),
                   colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = vpnColors.protectedGreen,
@@ -406,7 +429,7 @@ fun VpnWorkspaceContent(
           NavigationRail(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
           ) {
-            navTabs.forEach { tab ->
+            visibleNavTabs.forEach { tab ->
               val selected = currentRoute == tab.route
               val label = stringResource(id = tab.labelRes)
               NavigationRailItem(
@@ -418,7 +441,14 @@ fun VpnWorkspaceContent(
                     contentDescription = label
                   )
                 },
-                label = { Text(label) },
+                label = {
+                  Text(
+                    text = label,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                },
                 modifier = Modifier.testTag("nav_rail_${tab.route}"),
                 colors = NavigationRailItemDefaults.colors(
                   selectedIconColor = vpnColors.protectedGreen,
@@ -478,7 +508,9 @@ fun VpnWorkspaceContent(
                   val nextIdx = (themes.indexOf(settings.designTheme) + 1) % themes.size
                   viewModel.setDesignTheme(themes[nextIdx])
                 },
-                onOpenPlans = { navigateToTab(ROUTE_ADMIN) },
+                onOpenPlans = {
+                  if (canShowAdminTab) navigateToTab(ROUTE_ADMIN) else navigateToTab(ROUTE_SECURITY)
+                },
                 onRepairWifi = viewModel::repairWifiTunnel,
                 onOpenSystemVpnSettings = { openSystemVpnSettings() },
                 localModeBanner = localModeBanner,
@@ -666,57 +698,61 @@ fun VpnWorkspaceContent(
             }
 
             composable(ROUTE_ADMIN) {
-              AdminPanelScreen(
-                settings = settings,
-                connectionState = connectionState,
-                telemetry = telemetry,
-                networkAudit = networkAudit,
-                totalServerCount = servers.size,
-                customRelays = customRelays,
-                deviceInfo = currentDeviceInfo,
-                isAdminUnlocked = isAdminSessionUnlocked,
-                adminAuthError = adminAuthError,
-                adminAuditLog = adminAuditLog,
-                wireGuardConfigTemplate = wireGuardConfigTemplate,
-                onRegisterAdminOnThisDevice = viewModel::registerAdminOnThisDevice,
-                onVerifyPin = viewModel::verifyAdminPin,
-                onLockAdmin = viewModel::lockAdminSession,
-                onUpdateAdminPin = viewModel::updateAdminPin,
-                onSetAdminOnlyThisDevice = viewModel::setAdminOnlyThisDevice,
-                onRebindDevice = viewModel::rebindAdminToCurrentDevice,
-                onSetAdminNoticeBanner = viewModel::setAdminNoticeBanner,
-                onSetMaintenanceLockdown = viewModel::setMaintenanceLockdown,
-                onAddCustomRelay = { country, city, host, doubleHop ->
-                  viewModel.addCustomServerNode(
-                    country = country,
-                    city = city,
-                    hostAddress = host,
-                    isDoubleHop = doubleHop
-                  )
-                },
-                onRemoveCustomRelay = viewModel::removeCustomServerNode,
-                onEnableEnterpriseLockdown = viewModel::enableEnterpriseLockdown,
-                onInstallAllStarterPacks = viewModel::installAllStarterPacks,
-                onImportBulkDomains = viewModel::importBulkBlockedDomains,
-                onSimulateThreatProbe = viewModel::simulateDnsThreatProbe,
-                onForceDisconnectVpn = viewModel::disconnectVpn,
-                onClearAllBypasses = viewModel::clearAllBypassedApps,
-                onClearDnsLogs = viewModel::clearDnsLogs,
-                onShareDiagnosticReport = { shareReport() },
-                onResetAllSettings = viewModel::resetAllSettingsToDefault,
-                signedInEmail = userEmail,
-                isFirebaseGoogleSignedIn = isCloudEnabled,
-                isAdminEmailAuthorized = isAdminEmailAuthorized,
-                adminPolicyJsonBackup = adminPolicyJsonBackup,
-                onSwitchGoogleAccount = {
-                  if (connectionState == VpnConnectionState.CONNECTED ||
-                    connectionState == VpnConnectionState.CONNECTING
-                  ) {
-                    viewModel.disconnectVpn()
+              if (!canShowAdminTab) {
+                Box(modifier = Modifier.fillMaxSize())
+              } else {
+                AdminPanelScreen(
+                  settings = settings,
+                  connectionState = connectionState,
+                  telemetry = telemetry,
+                  networkAudit = networkAudit,
+                  totalServerCount = servers.size,
+                  customRelays = customRelays,
+                  deviceInfo = currentDeviceInfo,
+                  isAdminUnlocked = isAdminSessionUnlocked,
+                  adminAuthError = adminAuthError,
+                  adminAuditLog = adminAuditLog,
+                  wireGuardConfigTemplate = wireGuardConfigTemplate,
+                  onRegisterAdminOnThisDevice = viewModel::registerAdminOnThisDevice,
+                  onVerifyPin = viewModel::verifyAdminPin,
+                  onLockAdmin = viewModel::lockAdminSession,
+                  onUpdateAdminPin = viewModel::updateAdminPin,
+                  onSetAdminOnlyThisDevice = viewModel::setAdminOnlyThisDevice,
+                  onRebindDevice = viewModel::rebindAdminToCurrentDevice,
+                  onSetAdminNoticeBanner = viewModel::setAdminNoticeBanner,
+                  onSetMaintenanceLockdown = viewModel::setMaintenanceLockdown,
+                  onAddCustomRelay = { country, city, host, doubleHop ->
+                    viewModel.addCustomServerNode(
+                      country = country,
+                      city = city,
+                      hostAddress = host,
+                      isDoubleHop = doubleHop
+                    )
+                  },
+                  onRemoveCustomRelay = viewModel::removeCustomServerNode,
+                  onEnableEnterpriseLockdown = viewModel::enableEnterpriseLockdown,
+                  onInstallAllStarterPacks = viewModel::installAllStarterPacks,
+                  onImportBulkDomains = viewModel::importBulkBlockedDomains,
+                  onSimulateThreatProbe = viewModel::simulateDnsThreatProbe,
+                  onForceDisconnectVpn = viewModel::disconnectVpn,
+                  onClearAllBypasses = viewModel::clearAllBypassedApps,
+                  onClearDnsLogs = viewModel::clearDnsLogs,
+                  onShareDiagnosticReport = { shareReport() },
+                  onResetAllSettings = viewModel::resetAllSettingsToDefault,
+                  signedInEmail = userEmail,
+                  isFirebaseGoogleSignedIn = isCloudEnabled,
+                  isAdminEmailAuthorized = isAdminEmailAuthorized,
+                  adminPolicyJsonBackup = adminPolicyJsonBackup,
+                  onSwitchGoogleAccount = {
+                    if (connectionState == VpnConnectionState.CONNECTED ||
+                      connectionState == VpnConnectionState.CONNECTING
+                    ) {
+                      viewModel.disconnectVpn()
+                    }
+                    onSignOut()
                   }
-                  onSignOut()
-                }
-              )
+                )
+              }
             }
 
             composable(ROUTE_MUSIC) {
