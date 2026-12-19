@@ -107,6 +107,7 @@ import com.example.data.CyberForensicsTools
 import com.example.ui.components.AdvancedCyberToolkitCard
 import com.example.ui.components.CyberForensicsCard
 import com.example.ui.components.CyberToolkitSection
+import com.example.ui.components.HyperCyberProCard
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGradientButton
 import com.example.ui.components.SecurityScoreGauge
@@ -1214,6 +1215,11 @@ fun SecurityCenterScreen(
       // Forensics, 2FA TOTP, CSP & X.509 Inspector (Tools 17-19)
       item {
         CyberForensicsCard()
+      }
+
+      // Hyper Cyber Pro Suite (Tools 20-27)
+      item {
+        HyperCyberProCard()
       }
 
       if (isCloudEnabled) {
