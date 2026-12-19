@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -55,6 +57,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -158,7 +161,8 @@ fun ShieldDashboardScreen(
   onToggleAutoPilotDnsOpt: (Boolean) -> Unit = {},
   onToggleAutoPilotHeal: (Boolean) -> Unit = {},
   onRunAutoPilotSweep: () -> Unit = {},
-  onSelectAutoPilotThreshold: (Int) -> Unit = {}
+  onSelectAutoPilotThreshold: (Int) -> Unit = {},
+  onOpenPrivateDnsSettings: () -> Unit = {}
 ) {
   val vpnColors = LocalVpnColors.current
   var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -602,61 +606,120 @@ fun ShieldDashboardScreen(
 
       // VPN Slot / Private DNS Conflict ("Clash") Notice Banner
       item {
-        val hasClash = networkAudit.hasConflictingVpn || networkAudit.hasPrivateDnsConflict
+        val hasVpnSlotClash = networkAudit.hasConflictingVpn
+        val hasDnsClash = networkAudit.hasPrivateDnsConflict
+        val hasClash = hasVpnSlotClash || hasDnsClash
         AnimatedVisibility(visible = hasClash) {
           Surface(
             modifier = Modifier
               .fillMaxWidth()
               .testTag("vpn_clash_banner"),
             shape = MaterialTheme.shapes.medium,
-            color = vpnColors.warningAmberContainer.copy(alpha = 0.85f),
-            border = BorderStroke(1.dp, vpnColors.warningAmber.copy(alpha = 0.65f))
+            color = vpnColors.warningAmberContainer.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, vpnColors.warningAmber.copy(alpha = 0.7f))
           ) {
-            Row(
+            Column(
               modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-              verticalAlignment = Alignment.CenterVertically
+              verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-              Icon(
-                imageVector = Icons.Rounded.WarningAmber,
-                contentDescription = "Network conflict alert",
-                tint = vpnColors.warningAmber
-              )
-              Spacer(modifier = Modifier.width(10.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = if (networkAudit.hasConflictingVpn) {
-                    "VPN Slot Conflict Detected"
-                  } else {
-                    "System Private DNS Override"
-                  },
-                  style = MaterialTheme.typography.titleSmall,
-                  color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                  text = if (networkAudit.hasConflictingVpn) {
-                    "Another VPN holds Android's active tunnel. Open VPN Settings to switch or disconnect it."
-                  } else {
-                    "Private DNS (${networkAudit.privateDnsServer ?: "DoT"}) can bypass local port-53 filtering."
-                  },
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-              }
-              Spacer(modifier = Modifier.width(8.dp))
-              NeonGradientButton(
-                onClick = onOpenSystemVpnSettings,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                gradientColors = listOf(vpnColors.warningAmber, vpnColors.accentMagenta),
-                glowColor = vpnColors.warningAmber,
-                modifier = Modifier.testTag("clash_vpn_settings_button")
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
               ) {
-                Text(
-                  text = "Resolve",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = MaterialTheme.colorScheme.onBackground
+                Icon(
+                  imageVector = Icons.Rounded.WarningAmber,
+                  contentDescription = "Network conflict alert",
+                  tint = vpnColors.warningAmber,
+                  modifier = Modifier.padding(top = 2.dp)
                 )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                  Text(
+                    text = when {
+                      hasVpnSlotClash && hasDnsClash -> "VPN Slot & Private DNS Clash"
+                      hasVpnSlotClash -> "VPN Slot Conflict Detected"
+                      else -> "System Private DNS Override"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                  )
+                  if (hasVpnSlotClash) {
+                    Text(
+                      text = "Another VPN holds Android's active tunnel slot. Disconnect or switch it in VPN Settings.",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
+                  if (hasDnsClash) {
+                    Text(
+                      text = "Private DNS (${networkAudit.privateDnsServer ?: "DoT"}) is active and can bypass local port-53 firewall filtering.",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
+                }
+              }
+
+              FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                NeonGradientButton(
+                  onClick = onOpenSystemVpnSettings,
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                  gradientColors = listOf(vpnColors.warningAmber, vpnColors.accentMagenta),
+                  glowColor = vpnColors.warningAmber,
+                  modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("clash_vpn_settings_button")
+                ) {
+                  Text(
+                    text = if (hasVpnSlotClash) "VPN Settings" else "Resolve",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                  )
+                }
+
+                if (hasDnsClash) {
+                  OutlinedButton(
+                    onClick = onOpenPrivateDnsSettings,
+                    border = BorderStroke(1.dp, vpnColors.warningAmber.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                      contentColor = MaterialTheme.colorScheme.onBackground
+                    ),
+                    modifier = Modifier
+                      .heightIn(min = 48.dp)
+                      .testTag("clash_private_dns_button")
+                  ) {
+                    Text(
+                      text = "Private DNS",
+                      style = MaterialTheme.typography.labelLarge
+                    )
+                  }
+                }
+
+                OutlinedButton(
+                  onClick = onRepairWifi,
+                  border = BorderStroke(1.dp, vpnColors.telemetryCyan.copy(alpha = 0.65f)),
+                  colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = vpnColors.telemetryCyan
+                  ),
+                  modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("clash_auto_fix_button")
+                ) {
+                  Text(
+                    text = "Fix Clash",
+                    style = MaterialTheme.typography.labelLarge
+                  )
+                }
               }
             }
           }

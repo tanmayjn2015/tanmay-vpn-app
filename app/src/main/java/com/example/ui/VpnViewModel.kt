@@ -1495,18 +1495,18 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   fun setAutoPilotEnabled(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(enabled = enabled)
     _autoPilotOverride.value = updated
-    viewModelScope.launch(safeCoroutineHandler) {
+    recordAutoPilotEvent(
+      title = if (enabled) "Auto-Pilot Armed" else "Auto-Pilot Paused",
+      detail = if (enabled) {
+        "Autonomous Wi-Fi hardening & node optimization enabled"
+      } else {
+        "Switched to manual security & server control"
+      },
+      actionTag = if (enabled) "ARMED" else "PAUSED"
+    )
+    _uiNotice.value = if (enabled) "Automatic VPN System enabled" else "Automatic VPN System paused"
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
-      recordAutoPilotEvent(
-        title = if (enabled) "Auto-Pilot Armed" else "Auto-Pilot Paused",
-        detail = if (enabled) {
-          "Autonomous Wi-Fi hardening & node optimization enabled"
-        } else {
-          "Switched to manual security & server control"
-        },
-        actionTag = if (enabled) "ARMED" else "PAUSED"
-      )
-      _uiNotice.value = if (enabled) "Automatic VPN System enabled" else "Automatic VPN System paused"
       if (enabled) {
         executeAutoPilotSweep(manualTrigger = true)
       }
@@ -1516,14 +1516,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   fun selectAutoPilotProfile(profile: AutoPilotProfile) {
     val updated = VpnAutoPilotEngine.settingsForProfile(profile)
     _autoPilotOverride.value = updated
-    viewModelScope.launch(safeCoroutineHandler) {
+    recordAutoPilotEvent(
+      title = "Profile: ${profile.label}",
+      detail = profile.summary,
+      actionTag = "PROFILE"
+    )
+    _uiNotice.value = "Auto-Pilot profile set to ${profile.label}"
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
-      recordAutoPilotEvent(
-        title = "Profile: ${profile.label}",
-        detail = profile.summary,
-        actionTag = "PROFILE"
-      )
-      _uiNotice.value = "Auto-Pilot profile set to ${profile.label}"
       executeAutoPilotSweep(manualTrigger = true)
     }
   }
@@ -1531,7 +1531,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   fun setAutoPilotWifiLock(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(autoProtectUntrustedWifi = enabled)
     _autoPilotOverride.value = updated
-    viewModelScope.launch(safeCoroutineHandler) {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
     }
   }
@@ -1539,7 +1539,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   fun setAutoPilotFastestNode(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(autoSwitchFastestNode = enabled)
     _autoPilotOverride.value = updated
-    viewModelScope.launch(safeCoroutineHandler) {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
     }
   }
@@ -1547,7 +1547,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   fun setAutoPilotDnsOptimize(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(autoOptimizeDns = enabled)
     _autoPilotOverride.value = updated
-    viewModelScope.launch(safeCoroutineHandler) {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
     }
   }
@@ -1555,7 +1555,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
   fun setAutoPilotHealTunnel(enabled: Boolean) {
     val updated = autoPilotSettings.value.copy(autoHealOnNetworkDrop = enabled)
     _autoPilotOverride.value = updated
-    viewModelScope.launch(safeCoroutineHandler) {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
     }
   }
@@ -1564,14 +1564,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     val clamped = thresholdMs.coerceIn(60, 400)
     val updated = autoPilotSettings.value.copy(latencyThresholdMs = clamped)
     _autoPilotOverride.value = updated
-    viewModelScope.launch(safeCoroutineHandler) {
+    _uiNotice.value = "Failover latency threshold set to ${clamped}ms"
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       prefsRepo.saveAutoPilotSettings(updated)
-      _uiNotice.value = "Failover latency threshold set to ${clamped}ms"
     }
   }
 
   fun runAutoPilotSweepNow() {
-    viewModelScope.launch(safeCoroutineHandler) {
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
       executeAutoPilotSweep(manualTrigger = true)
     }
   }

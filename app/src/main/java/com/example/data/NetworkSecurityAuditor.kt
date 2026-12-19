@@ -188,9 +188,11 @@ object NetworkSecurityAuditor {
     }
 
     val statusMessage = when {
+      hasConflictingVpn && hasPrivateDnsConflict -> "VPN Slot & Private DNS Clash Detected"
       hasConflictingVpn -> "External VPN Active • Slot Conflict Detected"
       hasCaptivePortal -> "Unverified Captive Portal Wi-Fi"
       tunnelActive && hasPrivateDnsConflict -> "VPN Active • Private DNS Override Detected"
+      hasPrivateDnsConflict -> "Private DNS Override • May Bypass Firewall"
       tunnelActive && hasWifi && isValidated -> "Wi-Fi Validated • Encrypted VPN Active"
       tunnelActive && score >= 90 -> "Hardened Perimeter • Maximum Protection"
       tunnelActive -> "VPN Tunnel Active • DoH & Threat Filtered"

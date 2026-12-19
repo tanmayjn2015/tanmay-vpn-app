@@ -38,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -61,10 +62,23 @@ class TanmayVpnService : VpnService() {
     private const val TUN_DNS_IP = "10.8.0.1"
     private const val TUN_CLIENT_IPV6 = "fd00:10:8::2"
     private const val TUN_DNS_IPV6 = "fd00:10:8::1"
+    const val MIN_IPV4_MTU = 576
+    const val MIN_IPV6_MTU = 1280
+    const val MAX_TUNNEL_MTU = 1500
+
+    /**
+     * Clamps the tunnel MTU to safe RFC bounds. RFC 8200 mandates >= 1280 bytes
+     * whenever IPv6 addresses or routes are attached to the TUN interface.
+     */
+    fun computeSafeTunnelMtu(requestedMtu: Int, ipv6Enabled: Boolean): Int {
+      val clamped = requestedMtu.coerceIn(MIN_IPV4_MTU, MAX_TUNNEL_MTU)
+      return if (ipv6Enabled) maxOf(clamped, MIN_IPV6_MTU) else clamped
+    }
   }
 
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val writeMutex = Mutex()
+  private val tunnelStateMutex = Mutex()
   private val dnsQuerySemaphore = Semaphore(24)
   private val underlyingWifiDnsIps = CopyOnWriteArrayList<String>()
 
@@ -73,8 +87,11 @@ class TanmayVpnService : VpnService() {
 
   @Volatile
   private var vpnInterface: ParcelFileDescriptor? = null
+  @Volatile
   private var startTunnelJob: Job? = null
+  @Volatile
   private var packetLoopJob: Job? = null
+  @Volatile
   private var telemetryJob: Job? = null
   private var networkCallback: ConnectivityManager.NetworkCallback? = null
   private lateinit var prefsRepository: VpnPreferencesRepository
@@ -112,7 +129,7 @@ class TanmayVpnService : VpnService() {
 
   override fun onDestroy() {
     unregisterNetworkMonitor()
-    closeTunnelResources()
+    stopAllTunnelWork()
     serviceScope.cancel()
     super.onDestroy()
   }
@@ -163,25 +180,27 @@ class TanmayVpnService : VpnService() {
   private fun refreshUnderlyingNetworkState(cm: ConnectivityManager) {
     val foundDns = linkedSetOf<String>()
     var preferredNetwork: Network? = null
-    @Suppress("DEPRECATION")
-    val networks = cm.allNetworks
-    for (network in networks) {
-      val caps = cm.getNetworkCapabilities(network) ?: continue
-      if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-      if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
-      if (preferredNetwork == null || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-        preferredNetwork = network
-      }
-      val lp = cm.getLinkProperties(network) ?: continue
-      for (dns in lp.dnsServers) {
-        if (dns is Inet4Address || dns is Inet6Address) {
-          val ip = dns.hostAddress?.substringBefore("%") ?: continue
-          if (ip != TUN_DNS_IP &&
-            ip != TUN_CLIENT_IP &&
-            ip != TUN_DNS_IPV6 &&
-            ip != TUN_CLIENT_IPV6
-          ) {
-            foundDns.add(ip)
+    runCatching {
+      @Suppress("DEPRECATION")
+      val networks = cm.allNetworks
+      for (network in networks) {
+        val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: continue
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+        if (preferredNetwork == null || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+          preferredNetwork = network
+        }
+        val lp = runCatching { cm.getLinkProperties(network) }.getOrNull() ?: continue
+        for (dns in lp.dnsServers) {
+          if (dns is Inet4Address || dns is Inet6Address) {
+            val ip = dns.hostAddress?.substringBefore("%") ?: continue
+            if (ip != TUN_DNS_IP &&
+              ip != TUN_CLIENT_IP &&
+              ip != TUN_DNS_IPV6 &&
+              ip != TUN_CLIENT_IPV6
+            ) {
+              foundDns.add(ip)
+            }
           }
         }
       }
@@ -241,11 +260,49 @@ class TanmayVpnService : VpnService() {
   }
 
   private suspend fun establishVpnInterface(settings: VpnSettingsState) {
-    closeTunnelResources()
+    tunnelStateMutex.withLock {
+      // Only tear down the previous TUN interface and worker loops — never cancel startTunnelJob here.
+      closeTunnelInterfaceOnly()
 
+      var activeIpv6 = settings.ipv6LeakGuardEnabled
+      val pfd = try {
+        buildVpnBuilder(settings, includeIpv6 = activeIpv6).establish()
+      } catch (e: Exception) {
+        if (activeIpv6) {
+          // Graceful IPv4-only fallback for devices/networks without working IPv6 TUN support.
+          activeIpv6 = false
+          buildVpnBuilder(settings, includeIpv6 = false).establish()
+        } else {
+          throw e
+        }
+      } ?: throw IllegalStateException(
+        "VPN permission not granted or another VPN holds Android's active tunnel slot."
+      )
+
+      if (!currentCoroutineContext().isActive) {
+        runCatching { pfd.close() }
+        return
+      }
+
+      vpnInterface = pfd
+      updateUnderlyingTunnelNetworks()
+
+      val resolverIp = settings.dnsResolver.primaryIp
+      VpnRuntimeController.resetSessionTelemetry(resolverIp)
+      VpnRuntimeController.updateConnectionState(VpnConnectionState.CONNECTED)
+      val ipv6Suffix = if (settings.ipv6LeakGuardEnabled && !activeIpv6) " • IPv4 Safe Mode" else ""
+      promoteToForeground("$activeServerLabel • ${settings.protocol.displayName}$ipv6Suffix")
+
+      startPacketLoop(pfd, settings)
+      startTelemetryLoop()
+    }
+  }
+
+  private fun buildVpnBuilder(settings: VpnSettingsState, includeIpv6: Boolean): Builder {
+    val safeMtu = computeSafeTunnelMtu(settings.mtuSize, includeIpv6)
     val builder = Builder()
       .setSession("TANMAY VPN APP - $activeServerLabel")
-      .setMtu(settings.mtuSize)
+      .setMtu(safeMtu)
       .addAddress(TUN_CLIENT_IP, 32)
       .addDnsServer(TUN_DNS_IP)
       .addRoute(TUN_DNS_IP, 32)
@@ -254,7 +311,7 @@ class TanmayVpnService : VpnService() {
       builder.setMetered(false)
     }
 
-    if (settings.ipv6LeakGuardEnabled) {
+    if (includeIpv6) {
       builder.addAddress(TUN_CLIENT_IPV6, 128)
       builder.addDnsServer(TUN_DNS_IPV6)
       builder.addRoute(TUN_DNS_IPV6, 128)
@@ -272,20 +329,7 @@ class TanmayVpnService : VpnService() {
         }
       }
     }
-
-    val pfd = builder.establish()
-      ?: throw IllegalStateException("VPN permission not granted by Android system.")
-
-    vpnInterface = pfd
-    updateUnderlyingTunnelNetworks()
-
-    val resolverIp = settings.dnsResolver.primaryIp
-    VpnRuntimeController.resetSessionTelemetry(resolverIp)
-    VpnRuntimeController.updateConnectionState(VpnConnectionState.CONNECTED)
-    promoteToForeground("$activeServerLabel • ${settings.protocol.displayName}")
-
-    startPacketLoop(pfd, settings)
-    startTelemetryLoop()
+    return builder
   }
 
   private fun startPacketLoop(pfd: ParcelFileDescriptor, initialSettings: VpnSettingsState) {
@@ -424,7 +468,15 @@ class TanmayVpnService : VpnService() {
     queryPayload: ByteArray,
     resolver: DnsResolverOption
   ): Pair<ByteArray, String>? {
-    val network = underlyingNonVpnNetwork ?: return null
+    var network = underlyingNonVpnNetwork
+    if (network == null) {
+      val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      if (cm != null) {
+        refreshUnderlyingNetworkState(cm)
+        network = underlyingNonVpnNetwork
+      }
+    }
+    if (network == null) return null
     var connection: HttpURLConnection? = null
     return try {
       connection = network.openConnection(URL(resolver.dohEndpoint)) as? HttpURLConnection
@@ -495,18 +547,20 @@ class TanmayVpnService : VpnService() {
   }
 
   private fun disconnectTunnel() {
-    startTunnelJob?.cancel()
-    startTunnelJob = null
     VpnRuntimeController.updateConnectionState(VpnConnectionState.DISCONNECTING)
-    closeTunnelResources()
+    stopAllTunnelWork()
     VpnRuntimeController.updateConnectionState(VpnConnectionState.DISCONNECTED)
     runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     stopSelf()
   }
 
-  private fun closeTunnelResources() {
+  private fun stopAllTunnelWork() {
     startTunnelJob?.cancel()
     startTunnelJob = null
+    closeTunnelInterfaceOnly()
+  }
+
+  private fun closeTunnelInterfaceOnly() {
     packetLoopJob?.cancel()
     packetLoopJob = null
     telemetryJob?.cancel()

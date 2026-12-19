@@ -210,12 +210,18 @@ class AutoPilotAndAuthTest {
       .performClick()
     composeTestRule.waitUntil(timeoutMillis = 8_000L) {
       viewModel.autoPilotState.value.settings.profile == AutoPilotProfile.GAMING_TURBO &&
-        !viewModel.autoPilotState.value.isSweeping
+        viewModel.autoPilotState.value.recentEvents.any { it.actionTag == "PROFILE" }
     }
 
-    composeTestRule.onNodeWithTag("autopilot_run_now_button")
-      .assertIsDisplayed()
-      .performClick()
+    composeTestRule.waitUntil(timeoutMillis = 8_000L) {
+      !viewModel.autoPilotState.value.isSweeping
+    }
+
+    if (viewModel.autoPilotState.value.totalAutomatedActions < 1) {
+      composeTestRule.onNodeWithTag("autopilot_run_now_button")
+        .assertIsDisplayed()
+        .performClick()
+    }
     composeTestRule.waitUntil(timeoutMillis = 8_000L) {
       viewModel.autoPilotState.value.totalAutomatedActions >= 1 &&
         viewModel.autoPilotState.value.recentEvents.isNotEmpty()

@@ -289,6 +289,20 @@ fun VpnWorkspaceContent(
     }
   }
 
+  fun openPrivateDnsSettings() {
+    val candidates = listOf(
+      Settings.ACTION_WIRELESS_SETTINGS,
+      Settings.ACTION_NETWORK_OPERATOR_SETTINGS,
+      Settings.ACTION_SETTINGS
+    )
+    for (action in candidates) {
+      val started = runCatching {
+        context.startActivity(Intent(action))
+      }.isSuccess
+      if (started) break
+    }
+  }
+
   fun shareReport() {
     val report = viewModel.buildShareableSecurityReport()
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -496,7 +510,8 @@ fun VpnWorkspaceContent(
                 onToggleAutoPilotDnsOpt = viewModel::setAutoPilotDnsOptimize,
                 onToggleAutoPilotHeal = viewModel::setAutoPilotHealTunnel,
                 onRunAutoPilotSweep = viewModel::runAutoPilotSweepNow,
-                onSelectAutoPilotThreshold = viewModel::setAutoPilotLatencyThreshold
+                onSelectAutoPilotThreshold = viewModel::setAutoPilotLatencyThreshold,
+                onOpenPrivateDnsSettings = { openPrivateDnsSettings() }
               )
             }
 

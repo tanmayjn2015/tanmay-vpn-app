@@ -119,7 +119,9 @@ fun onGoogleSignInClicked(
     return
   }
   val clientId = resolveDefaultWebClientId(context) ?: run {
-    onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
+    onAuthError(
+      "Google Sign-In configuration missing: enable Google Sign-In and add your SHA-1 fingerprint in Firebase Console, then update google-services.json."
+    )
     return
   }
 
@@ -148,7 +150,15 @@ fun onGoogleSignInClicked(
       throw e
     } catch (e: Throwable) {
       Log.e(TAG, "Google Sign-In failed", e)
-      onAuthError(e.localizedMessage ?: "Google Sign-In failed. Please try again.")
+      val rawMsg = e.localizedMessage.orEmpty()
+      val userMsg = when {
+        rawMsg.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+          rawMsg.contains("SHA-1", ignoreCase = true) ||
+          rawMsg.contains("10:", ignoreCase = true) ->
+          "Google Sign-In configuration mismatch (SHA-1/OAuth). Enable Google Sign-In and register this APK's SHA-1 in Firebase Console."
+        else -> rawMsg.ifBlank { "Google Sign-In failed. Please try again." }
+      }
+      onAuthError(userMsg)
     }
   }
 }
